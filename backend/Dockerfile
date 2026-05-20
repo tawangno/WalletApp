@@ -1,0 +1,16 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /app
+
+COPY *.sln .
+COPY src/WalletApp.API/*.csproj ./src/WalletApp.API/
+RUN dotnet restore
+
+COPY src/WalletApp.API/ ./src/WalletApp.API/
+RUN dotnet publish src/WalletApp.API -c Release -o /publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+COPY --from=build /publish .
+
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "WalletApp.API.dll"]
