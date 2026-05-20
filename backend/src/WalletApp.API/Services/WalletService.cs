@@ -1,0 +1,259 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using WalletApp.API.Data;
+using WalletApp.API.Models.DTOs.Transaction;
+using WalletApp.API.Models.DTOs.Wallet;
+using WalletApp.API.Models.Entities;
+using WalletApp.API.Services.Interfaces;
+
+namespace WalletApp.API.Services;
+
+public class WalletService(AppDbContext db, ILogger<WalletService> logger) : IWalletService
+{
+    public async Task<WalletResponse> GetWalletAsync(Guid userId)
+    {
+        var wallet = await db.Wallets.FirstOrDefaultAsync(w => w.UserId == userId)
+            ?? throw new KeyNotFoundException("Wallet not found");
+
+        return MapToResponse(wallet);
+    }
+
+    public async Task<TransactionResponse> DepositAsync(Guid userId, DepositRequest request, string? idempotencyKey)
+    {
+        if (idempotencyKey is not null)
+        {
+            var cached = await GetCachedIdempotencyAsync(idempotencyKey, "deposit");
+            if (cached is not null) return cached;
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        try
+        {
+            var wallet = await GetWalletForUpdateAsync(userId);
+            var newBalance = wallet.Balance + request.Amount;
+
+            var transaction = CreateTransaction(wallet.Id, null, TransactionType.Deposit, request.Amount, wallet.Currency, request.Description, idempotencyKey);
+            var ledgerEntry = CreateLedgerEntry(wallet.Id, transaction.Id, EntryType.Credit, request.Amount, newBalance);
+
+            wallet.Balance = newBalance;
+            wallet.RowVersion = Guid.NewGuid();
+            wallet.UpdatedAt = DateTime.UtcNow;
+            transaction.Status = TransactionStatus.Completed;
+
+            db.Transactions.Add(transaction);
+            db.LedgerEntries.Add(ledgerEntry);
+
+            await db.SaveChangesAsync();
+
+            var response = MapTransactionToResponse(transaction);
+            await SaveIdempotencyKeyAsync(idempotencyKey, "deposit", response);
+
+            await tx.CommitAsync();
+
+            logger.LogInformation("Deposit completed: WalletId={WalletId} Amount={Amount} TxId={TxId}",
+                wallet.Id, request.Amount, transaction.Id);
+
+            return response;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync();
+            throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+        }
+        catch
+        {
+            await tx.RollbackAsync();
+            throw;
+        }
+    }
+
+    public async Task<TransactionResponse> WithdrawAsync(Guid userId, WithdrawRequest request, string? idempotencyKey)
+    {
+        if (idempotencyKey is not null)
+        {
+            var cached = await GetCachedIdempotencyAsync(idempotencyKey, "withdraw");
+            if (cached is not null) return cached;
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        try
+        {
+            var wallet = await GetWalletForUpdateAsync(userId);
+
+            if (wallet.Balance < request.Amount)
+                throw new InvalidOperationException($"Insufficient balance. Available: {wallet.Balance} {wallet.Currency}");
+
+            var newBalance = wallet.Balance - request.Amount;
+
+            var transaction = CreateTransaction(wallet.Id, null, TransactionType.Withdrawal, request.Amount, wallet.Currency, request.Description, idempotencyKey);
+            var ledgerEntry = CreateLedgerEntry(wallet.Id, transaction.Id, EntryType.Debit, request.Amount, newBalance);
+
+            wallet.Balance = newBalance;
+            wallet.RowVersion = Guid.NewGuid();
+            wallet.UpdatedAt = DateTime.UtcNow;
+            transaction.Status = TransactionStatus.Completed;
+
+            db.Transactions.Add(transaction);
+            db.LedgerEntries.Add(ledgerEntry);
+
+            await db.SaveChangesAsync();
+
+            var response = MapTransactionToResponse(transaction);
+            await SaveIdempotencyKeyAsync(idempotencyKey, "withdraw", response);
+
+            await tx.CommitAsync();
+
+            logger.LogInformation("Withdrawal completed: WalletId={WalletId} Amount={Amount} TxId={TxId}",
+                wallet.Id, request.Amount, transaction.Id);
+
+            return response;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync();
+            throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+        }
+        catch
+        {
+            await tx.RollbackAsync();
+            throw;
+        }
+    }
+
+    public async Task<TransactionResponse> TransferAsync(Guid userId, TransferRequest request, string? idempotencyKey)
+    {
+        if (idempotencyKey is not null)
+        {
+            var cached = await GetCachedIdempotencyAsync(idempotencyKey, "transfer");
+            if (cached is not null) return cached;
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        try
+        {
+            var sourceWallet = await GetWalletForUpdateAsync(userId);
+
+            if (sourceWallet.Id == request.DestinationWalletId)
+                throw new InvalidOperationException("Cannot transfer to the same wallet.");
+
+            if (sourceWallet.Balance < request.Amount)
+                throw new InvalidOperationException($"Insufficient balance. Available: {sourceWallet.Balance} {sourceWallet.Currency}");
+
+            var destWallet = await db.Wallets.FirstOrDefaultAsync(w => w.Id == request.DestinationWalletId)
+                ?? throw new KeyNotFoundException("Destination wallet not found.");
+
+            if (!destWallet.IsActive)
+                throw new InvalidOperationException("Destination wallet is inactive.");
+
+            var sourceNewBalance = sourceWallet.Balance - request.Amount;
+            var destNewBalance = destWallet.Balance + request.Amount;
+
+            var transaction = CreateTransaction(sourceWallet.Id, destWallet.Id, TransactionType.Transfer, request.Amount, sourceWallet.Currency, request.Description, idempotencyKey);
+            var debitEntry = CreateLedgerEntry(sourceWallet.Id, transaction.Id, EntryType.Debit, request.Amount, sourceNewBalance);
+            var creditEntry = CreateLedgerEntry(destWallet.Id, transaction.Id, EntryType.Credit, request.Amount, destNewBalance);
+
+            sourceWallet.Balance = sourceNewBalance;
+            sourceWallet.RowVersion = Guid.NewGuid();
+            sourceWallet.UpdatedAt = DateTime.UtcNow;
+
+            destWallet.Balance = destNewBalance;
+            destWallet.RowVersion = Guid.NewGuid();
+            destWallet.UpdatedAt = DateTime.UtcNow;
+
+            transaction.Status = TransactionStatus.Completed;
+
+            db.Transactions.Add(transaction);
+            db.LedgerEntries.AddRange(debitEntry, creditEntry);
+
+            await db.SaveChangesAsync();
+
+            var response = MapTransactionToResponse(transaction);
+            await SaveIdempotencyKeyAsync(idempotencyKey, "transfer", response);
+
+            await tx.CommitAsync();
+
+            logger.LogInformation("Transfer completed: SourceWalletId={SourceId} DestWalletId={DestId} Amount={Amount} TxId={TxId}",
+                sourceWallet.Id, destWallet.Id, request.Amount, transaction.Id);
+
+            return response;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync();
+            throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+        }
+        catch
+        {
+            await tx.RollbackAsync();
+            throw;
+        }
+    }
+
+    // ─── Private helpers ──────────────────────────────────────────────────────
+
+    private async Task<Wallet> GetWalletForUpdateAsync(Guid userId)
+    {
+        // Load with tracking so EF's optimistic concurrency applies on SaveChanges
+        var wallet = await db.Wallets.FirstOrDefaultAsync(w => w.UserId == userId)
+            ?? throw new KeyNotFoundException("Wallet not found.");
+
+        if (!wallet.IsActive)
+            throw new InvalidOperationException("Wallet is inactive.");
+
+        return wallet;
+    }
+
+    private static Transaction CreateTransaction(
+        Guid sourceWalletId, Guid? destWalletId, TransactionType type,
+        decimal amount, string currency, string? description, string? idempotencyKey) => new()
+    {
+        SourceWalletId = sourceWalletId,
+        DestinationWalletId = destWalletId,
+        Type = type,
+        Amount = amount,
+        Currency = currency,
+        Description = description,
+        IdempotencyKey = idempotencyKey,
+        Status = TransactionStatus.Pending
+    };
+
+    private static LedgerEntry CreateLedgerEntry(Guid walletId, Guid transactionId, EntryType entryType, decimal amount, decimal balanceAfter) => new()
+    {
+        WalletId = walletId,
+        TransactionId = transactionId,
+        EntryType = entryType,
+        Amount = amount,
+        BalanceAfter = balanceAfter
+    };
+
+    private async Task<TransactionResponse?> GetCachedIdempotencyAsync(string key, string endpoint)
+    {
+        var existing = await db.IdempotencyKeys.FirstOrDefaultAsync(
+            k => k.Key == key && k.Endpoint == endpoint && k.ExpiresAt > DateTime.UtcNow);
+
+        if (existing is null) return null;
+
+        logger.LogInformation("Idempotency cache hit: Key={Key} Endpoint={Endpoint}", key, endpoint);
+        return JsonSerializer.Deserialize<TransactionResponse>(existing.ResponseBody);
+    }
+
+    private async Task SaveIdempotencyKeyAsync(string? key, string endpoint, TransactionResponse response)
+    {
+        if (key is null) return;
+
+        db.IdempotencyKeys.Add(new IdempotencyKey
+        {
+            Key = key,
+            Endpoint = endpoint,
+            ResponseBody = JsonSerializer.Serialize(response),
+            StatusCode = 200
+        });
+        await db.SaveChangesAsync();
+    }
+
+    private static WalletResponse MapToResponse(Wallet w) =>
+        new(w.Id, w.Balance, w.Currency, w.IsActive, w.CreatedAt);
+
+    private static TransactionResponse MapTransactionToResponse(Transaction t) =>
+        new(t.Id, t.Type, t.Status, t.Amount, t.Currency, t.Description, t.SourceWalletId, t.DestinationWalletId, t.CreatedAt);
+}
