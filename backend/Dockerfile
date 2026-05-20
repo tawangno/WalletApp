@@ -3,6 +3,7 @@ WORKDIR /app
 
 COPY *.sln .
 COPY src/WalletApp.API/*.csproj ./src/WalletApp.API/
+COPY tests/WalletApp.Tests/*.csproj ./tests/WalletApp.Tests/
 RUN dotnet restore
 
 COPY src/WalletApp.API/ ./src/WalletApp.API/
