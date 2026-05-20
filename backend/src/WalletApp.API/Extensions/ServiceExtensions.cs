@@ -39,8 +39,10 @@ public static class ServiceExtensions
 
     public static IServiceCollection AddRedis(this IServiceCollection services, IConfiguration config)
     {
+        var options = ConfigurationOptions.Parse(config.GetConnectionString("Redis")!);
+        options.AbortOnConnectFail = false;
         services.AddSingleton<IConnectionMultiplexer>(
-            ConnectionMultiplexer.Connect(config.GetConnectionString("Redis")!));
+            ConnectionMultiplexer.Connect(options));
         return services;
     }
 
