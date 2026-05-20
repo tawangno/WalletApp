@@ -11,6 +11,7 @@ RUN dotnet publish src/WalletApp.API -c Release -o /publish --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
+RUN apt-get update && apt-get install -y libgssapi-krb5-2 && rm -rf /var/lib/apt/lists/*
 COPY --from=build /publish .
 
 EXPOSE 8080
