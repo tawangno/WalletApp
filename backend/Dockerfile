@@ -1,7 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /app
 
-COPY *.sln .
+COPY *.slnx .
 COPY src/WalletApp.API/*.csproj ./src/WalletApp.API/
 COPY tests/WalletApp.Tests/*.csproj ./tests/WalletApp.Tests/
 RUN dotnet restore
