@@ -637,6 +637,75 @@ frontend/src/
 | `.env.example` — production env var documentation | ✅ |
 | Actual cloud deployment | ⏳ รอ user ทำ manual setup steps |
 
+**Phase 6.5 ถัดไป:** Prod / Staging Separation
+
+---
+
+## 2026-05-21 — Phase 6.5: Prod / Staging Separation
+
+### Session 7 — แยก Environment Staging และ Production
+
+**Branch strategy:** `develop` → staging | `main` → production
+
+**สิ่งที่ทำ:**
+
+#### `render.yaml` — 2 services
+
+- **`walletapp-stg`** (`branch: develop`, `ASPNETCORE_ENVIRONMENT=Staging`):
+  - DB / Redis / JWT / CORS มี env vars ของตัวเองแยกจาก prod
+- **`walletapp-prod`** (`branch: main`, `ASPNETCORE_ENVIRONMENT=Production`):
+  - เหมือนกัน แต่ชี้ไปที่ production DB/Redis
+
+#### `appsettings.Staging.json`
+
+- Log level `Information` (verbose กว่า prod เพื่อ debug ได้)
+- Swagger เปิดใน Staging environment
+
+#### `Program.cs`
+
+- Swagger เปิดทั้ง `IsDevelopment()` และ `IsStaging()`
+- HTTPS redirect เปิดเฉพาะ `IsDevelopment()` เท่านั้น (staging + prod รับ HTTP จาก Render proxy)
+
+#### `.github/workflows/ci-cd.yml` — 4 deploy jobs แยกชัดเจน
+
+| Job | Trigger | Action |
+|-----|---------|--------|
+| `deploy-stg-backend` | push to `develop` | `curl RENDER_DEPLOY_HOOK_STG` |
+| `deploy-stg-frontend` | push to `develop` | `npx vercel --yes` (preview, ไม่มี `--prod`) |
+| `deploy-prod-backend` | push to `main` | `curl RENDER_DEPLOY_HOOK_PROD` |
+| `deploy-prod-frontend` | push to `main` | `npx vercel --prod --yes` |
+
+ทุก deploy job มี `needs: [backend, frontend]` — deploy เกิดหลัง build + test ผ่านเสมอ
+
+#### `.env.example`
+
+- แยก section Staging และ Production อย่างชัดเจน
+- บอก Render service name และ Vercel URL ที่ควรตั้ง
+
+---
+
+### GitHub Secrets ที่ต้องตั้ง (อัปเดตจาก Phase 6)
+
+| Secret | ใช้โดย |
+|--------|--------|
+| `RENDER_DEPLOY_HOOK_STG` | deploy-stg-backend |
+| `RENDER_DEPLOY_HOOK_PROD` | deploy-prod-backend |
+| `VERCEL_TOKEN` | deploy-stg-frontend + deploy-prod-frontend |
+| `VERCEL_ORG_ID` | Vercel jobs |
+| `VERCEL_PROJECT_ID` | Vercel jobs (1 project ใช้ร่วมกัน) |
+
+---
+
+### สถานะสิ้นสุด Phase 6.5
+
+| รายการ | สถานะ |
+|--------|-------|
+| `render.yaml` — 2 services (stg + prod) แยก branch + env vars | ✅ |
+| `appsettings.Staging.json` — Swagger เปิด, log Information | ✅ |
+| `Program.cs` — Swagger ใน Dev+Staging, HTTPS redirect เฉพาะ Dev | ✅ |
+| `ci-cd.yml` — 4 deploy jobs แยก stg/prod ตาม branch | ✅ |
+| `.env.example` — แยก section stg / prod | ✅ |
+
 **Phase 7 ถัดไป (Optional):** Monitoring, Queue System (RabbitMQ + Outbox), Advanced Features
 
 ---

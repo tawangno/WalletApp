@@ -1,6 +1,7 @@
 services:
   - type: web
-    name: walletapp-backend
+    name: walletapp
+    branch: main
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
@@ -10,16 +11,15 @@ services:
         value: Production
       - key: ASPNETCORE_URLS
         value: http://+:8080
-      # Set these manually in the Render dashboard (or via Render CLI)
       - key: ConnectionStrings__DefaultConnection
-        sync: false          # PostgreSQL connection string (Supabase / Railway)
+        sync: false          # Supabase connection string
       - key: ConnectionStrings__Redis
-        sync: false          # Redis connection string  (Upstash: redis://default:pass@host:port)
+        sync: false          # Upstash Redis (redis://default:pass@host:port)
       - key: Jwt__Secret
-        generateValue: true  # Render generates a secure random value automatically
+        generateValue: true
       - key: Jwt__Issuer
         value: WalletApp
       - key: Jwt__Audience
         value: WalletApp
       - key: AllowedOrigins__0
-        sync: false          # Your Vercel frontend URL, e.g. https://walletapp.vercel.app
+        sync: false          # Vercel production URL, e.g. https://walletapp.vercel.app
