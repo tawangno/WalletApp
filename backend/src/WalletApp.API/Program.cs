@@ -39,9 +39,11 @@ try
         opt.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     });
 
+    var allowedOrigins = (builder.Configuration["AllowedOrigins"] ?? "http://localhost:3000")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     builder.Services.AddCors(opt =>
         opt.AddDefaultPolicy(policy =>
-            policy.WithOrigins(builder.Configuration.GetSection("AllowedOrigins").Get<string[]>() ?? ["http://localhost:3000"])
+            policy.WithOrigins(allowedOrigins)
                   .AllowAnyHeader()
                   .AllowAnyMethod()));
 
