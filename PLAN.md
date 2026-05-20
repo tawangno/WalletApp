@@ -111,6 +111,30 @@ Build a production-style full-stack system demonstrating:
 
 ---
 
+### ~~Phase 6.5 — Prod / Staging Separation~~ (ยกเลิก)
+> ยกเลิกเนื่องจาก Supabase free tier มีข้อจำกัดในการสร้างหลาย project — ใช้ single environment แทน
+
+---
+
+### Phase 6.6 — Cloud Setup (ทำบน dashboard / CLI)
+> **เป้าหมาย:** ทำ manual steps ทั้งหมดเพื่อให้ infrastructure พร้อม deploy จริง (single environment)
+> ต้องทำตามลำดับนี้เพราะแต่ละขั้นต้องการ URL/Key จากขั้นก่อน
+
+**ลำดับงาน:**
+1. `[x]` **GitHub** — `git init` → commit ทั้งหมด → สร้าง repo บน GitHub → push `main`
+2. `[x]` **Supabase** — สร้าง 1 project (`walletapp`) → copy PostgreSQL connection string (Direct tab)
+3. `[x]` **Upstash** — สร้าง 1 Redis database (`walletapp`) → copy `redis://default:...` URL
+4. `[x]` **Render** — สร้าง Web Service จาก branch `main`, runtime Docker, ตั้ง env vars ทั้งหมด → copy deploy hook URL
+5. `[ ]` **Vercel** — Import repo, root = `frontend/`, ตั้ง `VITE_API_URL` → copy production URL
+6. `[ ]` **Render: ตั้ง CORS** — กลับไปตั้ง `AllowedOrigins__0` บน Render ด้วย Vercel URL จาก Step 5
+7. `[ ]` **Vercel Credentials** — `npx vercel link` ใน `frontend/` → เปิด `.vercel/project.json` → copy `orgId` + `projectId` + สร้าง token จาก Vercel Settings
+8. `[ ]` **GitHub Secrets** — ตั้ง 4 secrets: `RENDER_DEPLOY_HOOK`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`
+9. `[ ]` **ทดสอบ CI/CD** — push commit ไป `main` → ดู Actions tab → ตรวจว่า 4 jobs ผ่าน → เข้า production URL ทดสอบ register/login
+
+**เสร็จ Phase 6.6 เมื่อ:** เข้า production URL ได้ → push code แล้ว deploy อัตโนมัติทุกครั้ง
+
+---
+
 ## Phase 7 — Optional Enhancements (เพิ่มความสมบูรณ์)
 > **เป้าหมาย:** เพิ่ม feature ที่แสดงความเข้าใจระบบ distributed และ event-driven architecture
 

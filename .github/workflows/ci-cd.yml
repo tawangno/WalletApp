@@ -2,7 +2,7 @@ name: CI/CD
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -59,11 +59,10 @@ jobs:
         working-directory: frontend
         run: npm run build
         env:
-          # Placeholder so Vite can resolve VITE_API_URL at build time
           VITE_API_URL: https://placeholder.onrender.com
 
   # ─────────────────────────────────────────────
-  # Deploy Backend → Render  (main branch only)
+  # Deploy  —  main branch only
   # ─────────────────────────────────────────────
   deploy-backend:
     name: Deploy Backend → Render
@@ -72,11 +71,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     steps:
       - name: Trigger Render deploy
-        run: curl --fail -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+        run: curl --fail -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
 
-  # ─────────────────────────────────────────────
-  # Deploy Frontend → Vercel  (main branch only)
-  # ─────────────────────────────────────────────
   deploy-frontend:
     name: Deploy Frontend → Vercel
     runs-on: ubuntu-latest
