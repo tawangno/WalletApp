@@ -10,7 +10,14 @@ public class TokenCacheService(IConnectionMultiplexer redis) : ITokenCacheServic
 
     public async Task BlacklistTokenAsync(string jti, TimeSpan ttl)
     {
-        await _db.StringSetAsync($"{Prefix}{jti}", "1", ttl);
+        try
+        {
+            await _db.StringSetAsync($"{Prefix}{jti}", "1", ttl);
+        }
+        catch (RedisException)
+        {
+            // Redis unavailable — token not blacklisted, expires naturally
+        }
     }
 
     public async Task<bool> IsBlacklistedAsync(string jti)
@@ -19,7 +26,7 @@ public class TokenCacheService(IConnectionMultiplexer redis) : ITokenCacheServic
         {
             return await _db.KeyExistsAsync($"{Prefix}{jti}");
         }
-        catch (RedisConnectionException)
+        catch (RedisException)
         {
             return false;
         }
