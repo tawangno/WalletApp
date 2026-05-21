@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using WalletApp.API.Common;
 using WalletApp.API.Models.DTOs.Admin;
 using WalletApp.API.Services.Interfaces;
@@ -10,6 +11,7 @@ namespace WalletApp.API.Controllers;
 [ApiController]
 [Route("api/admin")]
 [Authorize(Roles = "Admin")]
+[EnableRateLimiting("fixed")]
 public class AdminController(IAdminService adminService) : ControllerBase
 {
     /// <summary>List all users with wallet balances.</summary>
@@ -26,10 +28,10 @@ public class AdminController(IAdminService adminService) : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<PaginatedResult<AdminUserResponse>>), 200)]
     [ProducesResponseType(typeof(ApiResponse<object>), 401)]
     [ProducesResponseType(typeof(ApiResponse<object>), 403)]
-    public async Task<IActionResult> GetUsers([FromQuery] AdminUserListQuery query)
+    public async Task<ActionResult<ApiResponse<PaginatedResult<AdminUserResponse>>>> GetUsers([FromQuery] AdminUserListQuery query)
     {
         var result = await adminService.GetUsersAsync(query);
-        return Ok(ApiResponse<object>.Ok(result));
+        return Ok(ApiResponse<PaginatedResult<AdminUserResponse>>.Ok(result, CorrelationId));
     }
 
     /// <summary>Enable or disable a user account.</summary>
@@ -48,10 +50,10 @@ public class AdminController(IAdminService adminService) : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), 401)]
     [ProducesResponseType(typeof(ApiResponse<object>), 403)]
     [ProducesResponseType(typeof(ApiResponse<object>), 404)]
-    public async Task<IActionResult> ToggleUserStatus(Guid id)
+    public async Task<ActionResult<ApiResponse<AdminUserResponse>>> ToggleUserStatus(Guid id)
     {
         var user = await adminService.ToggleUserStatusAsync(id);
-        return Ok(ApiResponse<AdminUserResponse>.Ok(user));
+        return Ok(ApiResponse<AdminUserResponse>.Ok(user, CorrelationId));
     }
 
     /// <summary>List all transactions across the system.</summary>
@@ -68,9 +70,11 @@ public class AdminController(IAdminService adminService) : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<PaginatedResult<AdminTransactionResponse>>), 200)]
     [ProducesResponseType(typeof(ApiResponse<object>), 401)]
     [ProducesResponseType(typeof(ApiResponse<object>), 403)]
-    public async Task<IActionResult> GetAllTransactions([FromQuery] AdminTransactionQuery query)
+    public async Task<ActionResult<ApiResponse<PaginatedResult<AdminTransactionResponse>>>> GetAllTransactions([FromQuery] AdminTransactionQuery query)
     {
         var result = await adminService.GetAllTransactionsAsync(query);
-        return Ok(ApiResponse<object>.Ok(result));
+        return Ok(ApiResponse<PaginatedResult<AdminTransactionResponse>>.Ok(result, CorrelationId));
     }
+
+    private string? CorrelationId => HttpContext.Items["CorrelationId"]?.ToString();
 }

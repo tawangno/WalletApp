@@ -93,7 +93,7 @@ public class AdminService(AppDbContext db) : IAdminService
             q = q.Where(t => t.CreatedAt >= query.From.Value);
 
         if (query.To.HasValue)
-            q = q.Where(t => t.CreatedAt <= query.To.Value.AddDays(1));
+            q = q.Where(t => t.CreatedAt < query.To.Value.AddDays(1));
 
         if (query.WalletId.HasValue)
             q = q.Where(t => t.SourceWalletId == query.WalletId.Value || t.DestinationWalletId == query.WalletId.Value);
@@ -109,7 +109,7 @@ public class AdminService(AppDbContext db) : IAdminService
             .Select(t => new AdminTransactionResponse
             {
                 Id = t.Id,
-                SourceUserEmail = t.SourceWallet.User.Email,
+                SourceUserEmail = t.SourceWallet != null ? t.SourceWallet.User.Email : "",
                 SourceWalletId = t.SourceWalletId,
                 DestinationWalletId = t.DestinationWalletId,
                 Type = t.Type.ToString(),
