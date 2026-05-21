@@ -199,6 +199,8 @@ namespace WalletApp.API.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedAt");
+
                     b.HasIndex("DestinationWalletId");
 
                     b.HasIndex("IdempotencyKey")
