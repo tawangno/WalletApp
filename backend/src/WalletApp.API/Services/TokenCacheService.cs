@@ -15,6 +15,13 @@ public class TokenCacheService(IConnectionMultiplexer redis) : ITokenCacheServic
 
     public async Task<bool> IsBlacklistedAsync(string jti)
     {
-        return await _db.KeyExistsAsync($"{Prefix}{jti}");
+        try
+        {
+            return await _db.KeyExistsAsync($"{Prefix}{jti}");
+        }
+        catch (RedisConnectionException)
+        {
+            return false;
+        }
     }
 }

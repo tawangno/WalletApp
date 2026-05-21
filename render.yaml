@@ -21,5 +21,5 @@ services:
         value: WalletApp
       - key: Jwt__Audience
         value: WalletApp
-      - key: AllowedOrigins__0
-        sync: false          # Vercel production URL, e.g. https://walletapp.vercel.app
+      - key: AllowedOrigins
+        sync: false          # Vercel production URL — comma-separated, e.g. https://walletapp.vercel.app
