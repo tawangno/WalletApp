@@ -14,6 +14,12 @@ client.interceptors.request.use((config) => {
   return config
 })
 
+// Single inflight refresh promise — prevents race condition when multiple
+// requests get 401 simultaneously (e.g. page load fires wallet + transactions
+// at the same time with an expired/missing token). All waiters share the same
+// refresh call instead of each trying to rotate the refresh token independently.
+let inflightRefresh: Promise<string> | null = null
+
 // Auto-refresh on 401
 client.interceptors.response.use(
   (res) => res,
@@ -24,13 +30,20 @@ client.interceptors.response.use(
       const refreshToken = localStorage.getItem('wallet_rt')
       if (refreshToken) {
         try {
-          const { data } = await axios.post(
-            `${BASE_URL}/api/auth/refresh`,
-            { refreshToken },
-          )
-          const { accessToken, refreshToken: newRefreshToken } = data.data
-          tokenStore.set(accessToken)
-          localStorage.setItem('wallet_rt', newRefreshToken)
+          if (!inflightRefresh) {
+            inflightRefresh = axios
+              .post(`${BASE_URL}/api/auth/refresh`, { refreshToken })
+              .then(({ data }) => {
+                const { accessToken, refreshToken: newRt } = data.data
+                tokenStore.set(accessToken)
+                localStorage.setItem('wallet_rt', newRt)
+                return accessToken
+              })
+              .finally(() => {
+                inflightRefresh = null
+              })
+          }
+          const accessToken = await inflightRefresh
           original.headers.Authorization = `Bearer ${accessToken}`
           return client(original)
         } catch {
