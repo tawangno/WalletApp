@@ -38,6 +38,7 @@ logs/
 # Planning / internal docs
 PLAN.md
 HISTORY.md
+PRESENTATION.md
 
 # OS
 .DS_Store

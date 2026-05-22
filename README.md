@@ -1,39 +1,73 @@
-# WalletApp — Payment Gateway / Wallet System
+# WalletApp
 
-A production-style full-stack wallet system demonstrating backend architecture, authentication, financial data modeling, concurrency control, and cloud deployment.
+**ระบบกระเป๋าเงินดิจิทัลแบบ Full-Stack สำหรับการชำระเงิน**
 
-**Tech Stack:** ASP.NET Core 10 · React + TypeScript · PostgreSQL 16 · Redis 7 · Docker · GitHub Actions
+สร้างขึ้นเพื่อแก้ปัญหาจริงในระบบการเงิน — ไม่ใช่แค่ CRUD ทั่วไป ได้แก่ การป้องกันการตัดเงินซ้ำ, Race Condition บน Balance, Audit Trail ย้อนหลังได้, และ Token Revocation ที่สมบูรณ์
+
+![ASP.NET Core](https://img.shields.io/badge/ASP.NET_Core-10-512BD4?logo=dotnet)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker)
+
+---
+
+## Live Demo
+
+| | URL |
+|-|-----|
+| **Frontend** | [wallet-app.vercel.app](https://wallet-app.vercel.app) |
+| **API** | [wallet-api.onrender.com](https://wallet-api.onrender.com) |
+| **Swagger** | [wallet-api.onrender.com/swagger](https://wallet-api.onrender.com/swagger) |
+
+> **Test Account:** `demo@example.com` / `Demo1234!`
+> **Admin Account:** `admin@example.com` / `Admin1234!`
+
+---
+
+## Tech Stack
+
+**Backend:** ASP.NET Core 10 · EF Core 10 · PostgreSQL 16 · Redis 7 · Serilog · FluentValidation · xUnit · Testcontainers
+
+**Frontend:** React 19 · TypeScript · Vite · React Query · Zustand · Axios · React Hook Form · Zod · Tailwind CSS 4
+
+**Infrastructure:** Docker Compose · Render · Vercel · Supabase · Upstash · GitHub Actions
 
 ---
 
 ## Features
 
-- **JWT Authentication** — short-lived access token (15 min) + refresh token rotation + Redis blacklist on logout
-- **Wallet Operations** — deposit, withdraw, transfer with full validation
-- **Double-Entry Ledger** — every transaction creates Debit + Credit entries for complete auditability
-- **Idempotency Keys** — `X-Idempotency-Key` header prevents duplicate charges on client retry
-- **Optimistic Concurrency** — `RowVersion`-based locking protects against race conditions; returns 409 on conflict
-- **Role-based Access** — User / Admin roles with protected admin endpoints
-- **Admin Panel** — user management (enable/disable) + system-wide transaction monitoring
-- **Rate Limiting** — 60 requests/minute per IP via ASP.NET Core Rate Limiter
-- **Structured Logging** — Serilog with correlation ID on every request
-- **Test Suite** — unit tests, integration tests (Testcontainers PostgreSQL), and concurrency tests
+### ความปลอดภัย
+- **JWT Authentication** — Access Token อายุ 15 นาที + Refresh Token Rotation (7 วัน)
+- **Redis Blacklist** — Revoke Token ได้ทันทีหลัง Logout โดยไม่ต้อง Query DB ทุก Request
+- **BCrypt** — Password Hashing ด้วย Cost Factor 12
+- **Rate Limiting** — 60 Request/นาที ต่อ IP ผ่าน ASP.NET Core Rate Limiter
+
+### การเงินและความถูกต้อง
+- **Double-Entry Ledger** — ทุก Transaction สร้าง Debit + Credit Entry ย้อนดูยอดได้ทุกช่วงเวลา
+- **Idempotency Keys** — Header `X-Idempotency-Key` ป้องกันการตัดเงินซ้ำเมื่อ Client Retry
+- **Optimistic Locking** — `RowVersion` บน Wallet ป้องกัน Race Condition, คืน 409 เมื่อชนกัน
+- **Decimal Precision** — ใช้ `decimal(19,4)` ป้องกัน Floating-point Error ทางการเงิน
+
+### ฟีเจอร์หลัก
+- ฝาก / ถอน / โอนเงินแบบ Atomic พร้อมตรวจสอบยอดอัตโนมัติ
+- ประวัติ Transaction แบบ Paginated พร้อม Filter ตามประเภท, สถานะ, ช่วงวันที่
+- Admin Panel — จัดการบัญชีผู้ใช้ + ดู Transaction ทั้งระบบ
+- Structured Logging พร้อม Correlation ID ทุก Request สำหรับ Tracing
 
 ---
 
-## Quick Start (Docker)
+## Quick Start
 
-**Requirements:** Docker Desktop
+**ต้องการ:** Docker Desktop
 
 ```bash
-# 1. Clone the repo
 git clone <repo-url>
 cd Portfolio
 
-# 2. Copy env file
-cp .env.example .env
+cp .env.example .env        # แก้ไข JWT_SECRET ให้มีความยาว 32+ ตัวอักษร
 
-# 3. Start everything
 docker compose up --build
 ```
 
@@ -43,24 +77,25 @@ docker compose up --build
 | Backend API | http://localhost:8080 |
 | Swagger UI | http://localhost:8080/swagger |
 
-That's it. The backend automatically runs EF Core migrations on startup.
+Backend รัน EF Core Migration อัตโนมัติตอนเริ่มต้น ไม่ต้องทำเพิ่ม
 
 ---
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` and fill in values before running.
+```bash
+# Database
+POSTGRES_DB=walletdb
+POSTGRES_USER=walletuser
+POSTGRES_PASSWORD=walletpass
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `POSTGRES_DB` | PostgreSQL database name | `walletdb` |
-| `POSTGRES_USER` | PostgreSQL username | `walletuser` |
-| `POSTGRES_PASSWORD` | PostgreSQL password | `walletpass` |
-| `JWT_SECRET` | Secret key for signing JWT tokens (min 32 chars) | change in production |
-| `JWT_ISSUER` | JWT issuer claim | `WalletApp` |
-| `JWT_AUDIENCE` | JWT audience claim | `WalletApp` |
+# JWT (ใน Production ใช้ Secret จาก Secret Manager)
+JWT_SECRET=your-secret-key-at-least-32-characters
+JWT_ISSUER=WalletApp
+JWT_AUDIENCE=WalletApp
+```
 
-> **Production note:** Never commit `.env` to git. Use a secret manager or CI/CD environment variables.
+ดูตัวแปรทั้งหมดได้ใน [.env.example](.env.example)
 
 ---
 
@@ -69,103 +104,62 @@ Copy `.env.example` to `.env` and fill in values before running.
 ### Authentication
 
 ```http
-# Register
 POST /api/auth/register
 Content-Type: application/json
 
-{
-  "email": "alice@example.com",
-  "password": "Secret123!",
-  "firstName": "Alice",
-  "lastName": "Smith"
-}
+{ "email": "alice@example.com", "password": "Secret123!", "firstName": "Alice", "lastName": "Smith" }
 
-# Login → get access token + refresh token
+---
+
 POST /api/auth/login
 Content-Type: application/json
 
-{
-  "email": "alice@example.com",
-  "password": "Secret123!"
-}
+{ "email": "alice@example.com", "password": "Secret123!" }
 
-# All subsequent requests:
-Authorization: Bearer <access_token>
+---
+
+POST /api/auth/refresh        # ต่ออายุ Access Token
+POST /api/auth/logout         # Blacklist JTI + Revoke Refresh Token
 ```
 
 ### Wallet Operations
 
 ```http
-# Get wallet
-GET /api/wallets/me
+GET  /api/wallets/me
 Authorization: Bearer <token>
 
-# Deposit — use a unique UUID per request to prevent duplicates
+---
+
 POST /api/wallets/deposit
 Authorization: Bearer <token>
-X-Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000
-Content-Type: application/json
+X-Idempotency-Key: <uuid>          # สำคัญ: ส่ง UUID ใหม่ทุก Request ต่างกัน
 
-{
-  "amount": 1000.00,
-  "description": "Top-up"
-}
+{ "amount": 1000.00, "description": "เติมเงิน" }
 
-# Withdraw
+---
+
 POST /api/wallets/withdraw
-Authorization: Bearer <token>
-X-Idempotency-Key: 550e8400-e29b-41d4-a716-446655440001
-Content-Type: application/json
-
-{
-  "amount": 500.00,
-  "description": "ATM"
-}
-
-# Transfer to another wallet
-POST /api/wallets/transfer
-Authorization: Bearer <token>
-X-Idempotency-Key: 550e8400-e29b-41d4-a716-446655440002
-Content-Type: application/json
-
-{
-  "destinationWalletId": "a3bb189e-8bf9-3888-9912-ace4e6543002",
-  "amount": 200.00,
-  "description": "Rent"
-}
+POST /api/wallets/transfer         # เพิ่ม "destinationWalletId": "<uuid>"
 ```
 
-### Transaction History
+### Transactions
 
 ```http
-# Paginated history with optional filters
 GET /api/transactions?page=1&pageSize=15&type=Deposit&status=Completed&from=2026-01-01&to=2026-12-31
-Authorization: Bearer <token>
-
-# Single transaction
 GET /api/transactions/{id}
-Authorization: Bearer <token>
 ```
 
-### Admin Endpoints (Admin role required)
+### Admin (ต้องการ Role = Admin)
 
 ```http
-# List all users
-GET /api/admin/users?page=1&pageSize=20&search=alice
-Authorization: Bearer <admin_token>
-
-# Enable / disable a user
+GET   /api/admin/users?page=1&search=alice
 PATCH /api/admin/users/{id}/toggle-status
-Authorization: Bearer <admin_token>
-
-# All transactions in the system
-GET /api/admin/transactions?page=1&type=Transfer&status=Completed
-Authorization: Bearer <admin_token>
+GET   /api/admin/transactions?page=1&type=Transfer
 ```
 
-### Standard Response Format
+### Response Format
 
-All endpoints return the same envelope:
+ทุก Endpoint ตอบในรูปแบบเดียวกัน:
 
 ```json
 {
@@ -176,35 +170,25 @@ All endpoints return the same envelope:
 }
 ```
 
-Error response:
-
-```json
-{
-  "success": false,
-  "data": null,
-  "error": "Insufficient balance.",
-  "correlationId": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-}
-```
-
 ---
 
-## Running Tests
+## Tests
 
 ```bash
 cd backend
 
-# Unit tests only (no Docker required)
+# Unit Tests (ไม่ต้องใช้ Docker)
 dotnet test tests/WalletApp.Tests --filter "Category=Unit"
 
-# All tests (requires Docker for Testcontainers)
+# ทุก Test (ต้องการ Docker สำหรับ Testcontainers)
 dotnet test tests/WalletApp.Tests
 ```
 
-**Test coverage:**
-- **19 unit tests** — FluentValidation rules for all request DTOs
-- **Integration tests** — WalletService operations against a real PostgreSQL container (Testcontainers)
-- **Concurrency tests** — 10 parallel deposits/withdrawals verify balance integrity; idempotency under concurrent retry
+| ประเภท | จำนวน | รายละเอียด |
+|--------|-------|-----------|
+| Unit | 19 | FluentValidation Rules ทุก DTO |
+| Integration | — | WalletService กับ PostgreSQL จริงผ่าน Testcontainers |
+| Concurrency | — | 10 Operation พร้อมกันบน Wallet เดียว — ตรวจสอบ Balance Integrity |
 
 ---
 
@@ -214,44 +198,47 @@ dotnet test tests/WalletApp.Tests
 Portfolio/
 ├── backend/
 │   ├── src/WalletApp.API/
-│   │   ├── Controllers/        # Auth, Wallet, Transaction, Admin
-│   │   ├── Services/           # Business logic + interfaces
-│   │   ├── Models/
-│   │   │   ├── Entities/       # EF Core entity models
-│   │   │   └── DTOs/           # Request/response DTOs
-│   │   ├── Data/               # AppDbContext + EF configurations
-│   │   ├── Middleware/         # CorrelationId, ExceptionHandling
-│   │   ├── Validators/         # FluentValidation validators
-│   │   └── Extensions/         # ServiceExtensions (DI wiring)
+│   │   ├── Controllers/      Auth · Wallet · Transaction · Admin
+│   │   ├── Services/         Business Logic + Interface Contracts
+│   │   ├── Models/Entities/  User · Wallet · Transaction · LedgerEntry · AuditLog
+│   │   ├── Models/DTOs/      Request/Response แยกตาม Domain
+│   │   ├── Data/             AppDbContext · EF Configurations · Migrations
+│   │   ├── Middleware/       CorrelationId · ExceptionHandling
+│   │   └── Validators/       FluentValidation Rules
 │   └── tests/WalletApp.Tests/
-│       ├── Unit/               # ValidatorTests
-│       ├── Integration/        # WalletServiceTests (Testcontainers)
-│       └── Concurrency/        # ConcurrencyTests
-├── frontend/
-│   └── src/
-│       ├── api/                # axios API modules (auth, wallet, transactions, admin)
-│       ├── components/ui/      # Shared: Layout, Badge, Spinner, Alert, ProtectedRoute
-│       ├── pages/              # auth/, dashboard/, wallet/, transactions/, admin/
-│       ├── store/              # zustand auth store
-│       └── types/              # TypeScript interfaces
+│       ├── Unit/             Validator Tests
+│       ├── Integration/      Testcontainers (PostgreSQL จริง)
+│       └── Concurrency/      Parallel Operation Safety
+├── frontend/src/
+│   ├── api/                  Axios Modules แยกตาม Domain
+│   ├── pages/                Auth · Dashboard · Wallet · Transactions · Admin
+│   ├── store/                Zustand Auth Store
+│   └── components/ui/        Shared Components
 ├── docs/
-│   ├── architecture.md         # Mermaid diagrams: API flow, DB schema, deployment
-│   └── adr.md                  # Architecture Decision Records (4 decisions)
+│   ├── architecture.md       Mermaid Diagrams (API Flow, DB Schema, Deployment)
+│   └── adr.md                4 Architecture Decision Records
 ├── docker-compose.yml
+├── render.yaml               Production Deployment Config
 └── .env.example
 ```
 
 ---
 
-## Architecture
+## Architecture Decisions
 
-See [docs/architecture.md](docs/architecture.md) for:
-- API request flow (sequence diagram)
-- Database schema with double-entry ledger (ER diagram)
-- Deployment architecture diagram
+| การตัดสินใจ | เลือก | เหตุผล |
+|------------|-------|--------|
+| **Auth** | JWT + Refresh Rotation | Scale แนวนอนได้, Revoke ได้ผ่าน Redis Blacklist |
+| **Ledger** | Double-Entry | ประวัติ Immutable, Time-travel Query, Reconciliation ได้ |
+| **Concurrency** | Optimistic Locking | Throughput ดีกว่า Row Lock, Client Retry 409 ปลอดภัยด้วย Idempotency |
+| **Idempotency** | เก็บใน DB | อยู่ใน Transaction เดียวกับ Wallet Update — Atomic |
+| **Token Revoke** | Redis Blacklist | O(1) Lookup, TTL Auto-expire ไม่ต้องมี Cleanup Job |
 
-See [docs/adr.md](docs/adr.md) for the reasoning behind key technical decisions:
-- ADR-001: JWT + Refresh Token vs Session-based Auth
-- ADR-002: Double-Entry Ledger vs Single Balance Column
-- ADR-003: Idempotency Keys for Financial Operations
-- ADR-004: Optimistic Locking vs Pessimistic Locking
+ดูรายละเอียดและ Trade-off เต็มใน [docs/adr.md](docs/adr.md)
+
+---
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md) — Sequence Diagram, ER Diagram, Deployment Diagram
+- [docs/adr.md](docs/adr.md) — Architecture Decision Records ทั้ง 4 ข้อ
