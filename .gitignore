@@ -18,6 +18,7 @@
 *.snupkg
 .dotnet/
 launchSettings.json
+appsettings.Development.json
 
 # Test results
 **/TestResults/

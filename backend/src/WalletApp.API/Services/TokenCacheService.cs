@@ -18,7 +18,7 @@ public class TokenCacheService(IConnectionMultiplexer redis, ILogger<TokenCacheS
         {
             // Redis unavailable — revoked token will not be blacklisted and will expire naturally.
             // Log as warning so ops can detect Redis degradation.
-            logger.LogWarning(ex, "Redis unavailable during BlacklistToken for jti={Jti}. Token will expire naturally at TTL.", jti);
+            logger.LogError(ex, "Redis unavailable during BlacklistToken for jti={Jti}. Token will expire naturally at TTL.", jti);
         }
     }
 
@@ -31,8 +31,8 @@ public class TokenCacheService(IConnectionMultiplexer redis, ILogger<TokenCacheS
         catch (RedisException ex)
         {
             // Fail-open: allow the request to proceed rather than block all authenticated users.
-            // This is a deliberate trade-off — log at Warning so ops can act quickly.
-            logger.LogWarning(ex, "Redis unavailable during IsBlacklisted check for jti={Jti}. Allowing request (fail-open).", jti);
+            // This is a deliberate trade-off — revoked tokens may be accepted while Redis is down.
+            logger.LogError(ex, "Redis unavailable during IsBlacklisted check for jti={Jti}. Allowing request (fail-open).", jti);
             return false;
         }
     }

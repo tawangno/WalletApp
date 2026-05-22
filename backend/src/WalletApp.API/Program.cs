@@ -30,12 +30,23 @@ try
 
     builder.Services.AddRateLimiter(opt =>
     {
+        // Global fixed window — broad DoS protection
         opt.AddFixedWindowLimiter("fixed", limiter =>
         {
             limiter.PermitLimit = builder.Configuration.GetValue("RateLimit:RequestsPerMinute", 60);
             limiter.Window = TimeSpan.FromMinutes(1);
             limiter.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
         });
+
+        // Per-IP sliding window — prevents a single client from starving others
+        opt.AddSlidingWindowLimiter("per-ip", limiter =>
+        {
+            limiter.PermitLimit = builder.Configuration.GetValue("RateLimit:PerIpRequestsPerMinute", 30);
+            limiter.Window = TimeSpan.FromMinutes(1);
+            limiter.SegmentsPerWindow = 6;
+            limiter.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        });
+
         opt.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     });
 
@@ -44,8 +55,8 @@ try
     builder.Services.AddCors(opt =>
         opt.AddDefaultPolicy(policy =>
             policy.WithOrigins(allowedOrigins)
-                  .AllowAnyHeader()
-                  .AllowAnyMethod()));
+                  .WithHeaders("content-type", "authorization", "x-idempotency-key", "x-correlation-id")
+                  .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")));
 
     var app = builder.Build();
 
