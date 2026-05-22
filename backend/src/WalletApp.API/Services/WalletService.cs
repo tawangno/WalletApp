@@ -82,12 +82,6 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
 
     public async Task<TransactionResponse> WithdrawAsync(Guid userId, WithdrawRequest request, string? idempotencyKey)
     {
-        if (idempotencyKey is not null)
-        {
-            var cached = await GetCachedIdempotencyAsync(idempotencyKey, "withdraw");
-            if (cached is not null) return cached;
-        }
-
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
@@ -152,12 +146,6 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
 
     public async Task<TransactionResponse> TransferAsync(Guid userId, TransferRequest request, string? idempotencyKey)
     {
-        if (idempotencyKey is not null)
-        {
-            var cached = await GetCachedIdempotencyAsync(idempotencyKey, "transfer");
-            if (cached is not null) return cached;
-        }
-
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {

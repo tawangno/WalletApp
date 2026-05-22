@@ -1,24 +1,31 @@
+using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
+using WalletApp.API.Data;
+using WalletApp.API.Models.Entities;
 using WalletApp.API.Services.Interfaces;
 
 namespace WalletApp.API.Services;
 
-public class TokenCacheService(IConnectionMultiplexer redis, ILogger<TokenCacheService> logger) : ITokenCacheService
+public class TokenCacheService(
+    IConnectionMultiplexer redis,
+    IServiceScopeFactory scopeFactory,
+    ILogger<TokenCacheService> logger) : ITokenCacheService
 {
-    private readonly IDatabase _db = redis.GetDatabase();
+    private readonly IDatabase _redis = redis.GetDatabase();
     private const string Prefix = "blacklist:";
 
     public async Task BlacklistTokenAsync(string jti, TimeSpan ttl)
     {
+        // DB write first — always reliable, ensures revocation survives Redis outage
+        await PersistToDbAsync(jti, ttl);
+
         try
         {
-            await _db.StringSetAsync($"{Prefix}{jti}", "1", ttl);
+            await _redis.StringSetAsync($"{Prefix}{jti}", "1", ttl);
         }
         catch (RedisException ex)
         {
-            // Redis unavailable — revoked token will not be blacklisted and will expire naturally.
-            // Log as warning so ops can detect Redis degradation.
-            logger.LogError(ex, "Redis unavailable during BlacklistToken for jti={Jti}. Token will expire naturally at TTL.", jti);
+            logger.LogError(ex, "Redis unavailable during BlacklistToken for jti={Jti}. Token blacklisted in DB only.", jti);
         }
     }
 
@@ -26,14 +33,31 @@ public class TokenCacheService(IConnectionMultiplexer redis, ILogger<TokenCacheS
     {
         try
         {
-            return await _db.KeyExistsAsync($"{Prefix}{jti}");
+            return await _redis.KeyExistsAsync($"{Prefix}{jti}");
         }
         catch (RedisException ex)
         {
-            // Fail-open: allow the request to proceed rather than block all authenticated users.
-            // This is a deliberate trade-off — revoked tokens may be accepted while Redis is down.
-            logger.LogError(ex, "Redis unavailable during IsBlacklisted check for jti={Jti}. Allowing request (fail-open).", jti);
-            return false;
+            logger.LogError(ex, "Redis unavailable during IsBlacklisted check for jti={Jti}. Falling back to DB.", jti);
+            return await CheckDbAsync(jti);
         }
+    }
+
+    private async Task PersistToDbAsync(string jti, TimeSpan ttl)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        if (!await db.BlacklistedTokens.AnyAsync(t => t.Jti == jti))
+        {
+            db.BlacklistedTokens.Add(new BlacklistedToken { Jti = jti, ExpiresAt = DateTime.UtcNow.Add(ttl) });
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private async Task<bool> CheckDbAsync(string jti)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.BlacklistedTokens.AnyAsync(t => t.Jti == jti && t.ExpiresAt > DateTime.UtcNow);
     }
 }
