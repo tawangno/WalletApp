@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using WalletApp.API.Common;
 
@@ -24,13 +23,15 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
     {
         context.Response.ContentType = "application/json";
 
+        // DomainException must be checked before InvalidOperationException (which is too broad)
         (int statusCode, string message) = ex switch
         {
             UnauthorizedAccessException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
-            KeyNotFoundException => (StatusCodes.Status404NotFound, ex.Message),
-            InvalidOperationException => (StatusCodes.Status400BadRequest, ex.Message),
-            ArgumentException => (StatusCodes.Status400BadRequest, ex.Message),
-            _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred")
+            KeyNotFoundException        => (StatusCodes.Status404NotFound, ex.Message),
+            DomainException            => (StatusCodes.Status400BadRequest, ex.Message),
+            InvalidOperationException  => (StatusCodes.Status400BadRequest, ex.Message),
+            ArgumentException          => (StatusCodes.Status400BadRequest, ex.Message),
+            _                          => (StatusCodes.Status500InternalServerError, "An unexpected error occurred")
         };
 
         context.Response.StatusCode = statusCode;

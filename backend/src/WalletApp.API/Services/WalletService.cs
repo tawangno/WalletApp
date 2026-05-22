@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using WalletApp.API.Common;
 using WalletApp.API.Data;
 using WalletApp.API.Models.DTOs.Transaction;
 using WalletApp.API.Models.DTOs.Wallet;
@@ -8,7 +9,7 @@ using WalletApp.API.Services.Interfaces;
 
 namespace WalletApp.API.Services;
 
-public class WalletService(AppDbContext db, ILogger<WalletService> logger) : IWalletService
+public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAuditService audit) : IWalletService
 {
     public async Task<WalletResponse> GetWalletAsync(Guid userId)
     {
@@ -20,51 +21,63 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger) : IWa
 
     public async Task<TransactionResponse> DepositAsync(Guid userId, DepositRequest request, string? idempotencyKey)
     {
-        if (idempotencyKey is not null)
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
         {
-            var cached = await GetCachedIdempotencyAsync(idempotencyKey, "deposit");
-            if (cached is not null) return cached;
-        }
+            if (idempotencyKey is not null)
+            {
+                var cached = await GetCachedIdempotencyAsync(idempotencyKey, "deposit");
+                if (cached is not null) return cached;
+            }
 
-        await using var tx = await db.Database.BeginTransactionAsync();
-        try
-        {
-            var wallet = await GetWalletForUpdateAsync(userId);
-            var newBalance = wallet.Balance + request.Amount;
+            await using var tx = await db.Database.BeginTransactionAsync();
+            try
+            {
+                var wallet = await GetWalletForUpdateAsync(userId);
+                var newBalance = wallet.Balance + request.Amount;
 
-            var transaction = CreateTransaction(wallet.Id, null, TransactionType.Deposit, request.Amount, wallet.Currency, request.Description, idempotencyKey);
-            var ledgerEntry = CreateLedgerEntry(wallet.Id, transaction.Id, EntryType.Credit, request.Amount, newBalance);
+                var transaction = CreateTransaction(wallet.Id, null, TransactionType.Deposit, request.Amount, wallet.Currency, request.Description, idempotencyKey);
+                var ledgerEntry = CreateLedgerEntry(wallet.Id, transaction.Id, EntryType.Credit, request.Amount, newBalance);
 
-            wallet.Balance = newBalance;
-            wallet.RowVersion = Guid.NewGuid();
-            wallet.UpdatedAt = DateTime.UtcNow;
-            transaction.Status = TransactionStatus.Completed;
+                wallet.Balance = newBalance;
+                wallet.RowVersion = Guid.NewGuid();
+                wallet.UpdatedAt = DateTime.UtcNow;
+                transaction.Status = TransactionStatus.Completed;
 
-            db.Transactions.Add(transaction);
-            db.LedgerEntries.Add(ledgerEntry);
+                db.Transactions.Add(transaction);
+                db.LedgerEntries.Add(ledgerEntry);
+                audit.Enqueue(userId, "Deposit", "Transaction", transaction.Id.ToString());
 
-            await db.SaveChangesAsync();
+                await db.SaveChangesAsync();
 
-            var response = MapTransactionToResponse(transaction);
-            await SaveIdempotencyKeyAsync(idempotencyKey, "deposit", response);
+                var response = MapTransactionToResponse(transaction);
+                await SaveIdempotencyKeyAsync(idempotencyKey, "deposit", response);
 
-            await tx.CommitAsync();
+                await tx.CommitAsync();
 
-            logger.LogInformation("Deposit completed: WalletId={WalletId} Amount={Amount} TxId={TxId}",
-                wallet.Id, request.Amount, transaction.Id);
+                logger.LogInformation("Deposit completed: WalletId={WalletId} Amount={Amount} TxId={TxId}",
+                    wallet.Id, request.Amount, transaction.Id);
 
-            return response;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            await tx.RollbackAsync();
-            throw new InvalidOperationException("Concurrent modification detected. Please retry.");
-        }
-        catch
-        {
-            await tx.RollbackAsync();
-            throw;
-        }
+                return response;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await tx.RollbackAsync();
+                throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+            }
+            catch (DbUpdateException) when (idempotencyKey is not null)
+            {
+                // Unique constraint on IdempotencyKey — a concurrent request already committed this key
+                await tx.RollbackAsync();
+                return await GetCachedIdempotencyAsync(idempotencyKey, "deposit")
+                    ?? throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                throw;
+            }
+        });
     }
 
     public async Task<TransactionResponse> WithdrawAsync(Guid userId, WithdrawRequest request, string? idempotencyKey)
@@ -75,49 +88,66 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger) : IWa
             if (cached is not null) return cached;
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync();
-        try
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
         {
-            var wallet = await GetWalletForUpdateAsync(userId);
+            if (idempotencyKey is not null)
+            {
+                var cached = await GetCachedIdempotencyAsync(idempotencyKey, "withdraw");
+                if (cached is not null) return cached;
+            }
 
-            if (wallet.Balance < request.Amount)
-                throw new InvalidOperationException($"Insufficient balance. Available: {wallet.Balance} {wallet.Currency}");
+            await using var tx = await db.Database.BeginTransactionAsync();
+            try
+            {
+                var wallet = await GetWalletForUpdateAsync(userId);
 
-            var newBalance = wallet.Balance - request.Amount;
+                if (wallet.Balance < request.Amount)
+                    throw new InsufficientBalanceException(wallet.Balance, wallet.Currency);
 
-            var transaction = CreateTransaction(wallet.Id, null, TransactionType.Withdrawal, request.Amount, wallet.Currency, request.Description, idempotencyKey);
-            var ledgerEntry = CreateLedgerEntry(wallet.Id, transaction.Id, EntryType.Debit, request.Amount, newBalance);
+                var newBalance = wallet.Balance - request.Amount;
 
-            wallet.Balance = newBalance;
-            wallet.RowVersion = Guid.NewGuid();
-            wallet.UpdatedAt = DateTime.UtcNow;
-            transaction.Status = TransactionStatus.Completed;
+                var transaction = CreateTransaction(wallet.Id, null, TransactionType.Withdrawal, request.Amount, wallet.Currency, request.Description, idempotencyKey);
+                var ledgerEntry = CreateLedgerEntry(wallet.Id, transaction.Id, EntryType.Debit, request.Amount, newBalance);
 
-            db.Transactions.Add(transaction);
-            db.LedgerEntries.Add(ledgerEntry);
+                wallet.Balance = newBalance;
+                wallet.RowVersion = Guid.NewGuid();
+                wallet.UpdatedAt = DateTime.UtcNow;
+                transaction.Status = TransactionStatus.Completed;
 
-            await db.SaveChangesAsync();
+                db.Transactions.Add(transaction);
+                db.LedgerEntries.Add(ledgerEntry);
+                audit.Enqueue(userId, "Withdrawal", "Transaction", transaction.Id.ToString());
 
-            var response = MapTransactionToResponse(transaction);
-            await SaveIdempotencyKeyAsync(idempotencyKey, "withdraw", response);
+                await db.SaveChangesAsync();
 
-            await tx.CommitAsync();
+                var response = MapTransactionToResponse(transaction);
+                await SaveIdempotencyKeyAsync(idempotencyKey, "withdraw", response);
 
-            logger.LogInformation("Withdrawal completed: WalletId={WalletId} Amount={Amount} TxId={TxId}",
-                wallet.Id, request.Amount, transaction.Id);
+                await tx.CommitAsync();
 
-            return response;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            await tx.RollbackAsync();
-            throw new InvalidOperationException("Concurrent modification detected. Please retry.");
-        }
-        catch
-        {
-            await tx.RollbackAsync();
-            throw;
-        }
+                logger.LogInformation("Withdrawal completed: WalletId={WalletId} Amount={Amount} TxId={TxId}",
+                    wallet.Id, request.Amount, transaction.Id);
+
+                return response;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await tx.RollbackAsync();
+                throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+            }
+            catch (DbUpdateException) when (idempotencyKey is not null)
+            {
+                await tx.RollbackAsync();
+                return await GetCachedIdempotencyAsync(idempotencyKey, "withdraw")
+                    ?? throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                throw;
+            }
+        });
     }
 
     public async Task<TransactionResponse> TransferAsync(Guid userId, TransferRequest request, string? idempotencyKey)
@@ -128,65 +158,85 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger) : IWa
             if (cached is not null) return cached;
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync();
-        try
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
         {
-            var sourceWallet = await GetWalletForUpdateAsync(userId);
+            if (idempotencyKey is not null)
+            {
+                var cached = await GetCachedIdempotencyAsync(idempotencyKey, "transfer");
+                if (cached is not null) return cached;
+            }
 
-            if (sourceWallet.Id == request.DestinationWalletId)
-                throw new InvalidOperationException("Cannot transfer to the same wallet.");
+            await using var tx = await db.Database.BeginTransactionAsync();
+            try
+            {
+                var sourceWallet = await GetWalletForUpdateAsync(userId);
 
-            if (sourceWallet.Balance < request.Amount)
-                throw new InvalidOperationException($"Insufficient balance. Available: {sourceWallet.Balance} {sourceWallet.Currency}");
+                if (sourceWallet.Id == request.DestinationWalletId)
+                    throw new SameWalletTransferException();
 
-            var destWallet = await db.Wallets.FirstOrDefaultAsync(w => w.Id == request.DestinationWalletId)
-                ?? throw new KeyNotFoundException("Destination wallet not found.");
+                if (sourceWallet.Balance < request.Amount)
+                    throw new InsufficientBalanceException(sourceWallet.Balance, sourceWallet.Currency);
 
-            if (!destWallet.IsActive)
-                throw new InvalidOperationException("Destination wallet is inactive.");
+                var destWallet = await db.Wallets.FirstOrDefaultAsync(w => w.Id == request.DestinationWalletId)
+                    ?? throw new KeyNotFoundException("Destination wallet not found.");
 
-            var sourceNewBalance = sourceWallet.Balance - request.Amount;
-            var destNewBalance = destWallet.Balance + request.Amount;
+                if (!destWallet.IsActive)
+                    throw new WalletInactiveException("Destination wallet is inactive.");
 
-            var transaction = CreateTransaction(sourceWallet.Id, destWallet.Id, TransactionType.Transfer, request.Amount, sourceWallet.Currency, request.Description, idempotencyKey);
-            var debitEntry = CreateLedgerEntry(sourceWallet.Id, transaction.Id, EntryType.Debit, request.Amount, sourceNewBalance);
-            var creditEntry = CreateLedgerEntry(destWallet.Id, transaction.Id, EntryType.Credit, request.Amount, destNewBalance);
+                if (sourceWallet.Currency != destWallet.Currency)
+                    throw new CrossCurrencyTransferException(sourceWallet.Currency, destWallet.Currency);
 
-            sourceWallet.Balance = sourceNewBalance;
-            sourceWallet.RowVersion = Guid.NewGuid();
-            sourceWallet.UpdatedAt = DateTime.UtcNow;
+                var sourceNewBalance = sourceWallet.Balance - request.Amount;
+                var destNewBalance = destWallet.Balance + request.Amount;
 
-            destWallet.Balance = destNewBalance;
-            destWallet.RowVersion = Guid.NewGuid();
-            destWallet.UpdatedAt = DateTime.UtcNow;
+                var transaction = CreateTransaction(sourceWallet.Id, destWallet.Id, TransactionType.Transfer, request.Amount, sourceWallet.Currency, request.Description, idempotencyKey);
+                var debitEntry = CreateLedgerEntry(sourceWallet.Id, transaction.Id, EntryType.Debit, request.Amount, sourceNewBalance);
+                var creditEntry = CreateLedgerEntry(destWallet.Id, transaction.Id, EntryType.Credit, request.Amount, destNewBalance);
 
-            transaction.Status = TransactionStatus.Completed;
+                sourceWallet.Balance = sourceNewBalance;
+                sourceWallet.RowVersion = Guid.NewGuid();
+                sourceWallet.UpdatedAt = DateTime.UtcNow;
 
-            db.Transactions.Add(transaction);
-            db.LedgerEntries.AddRange(debitEntry, creditEntry);
+                destWallet.Balance = destNewBalance;
+                destWallet.RowVersion = Guid.NewGuid();
+                destWallet.UpdatedAt = DateTime.UtcNow;
 
-            await db.SaveChangesAsync();
+                transaction.Status = TransactionStatus.Completed;
 
-            var response = MapTransactionToResponse(transaction);
-            await SaveIdempotencyKeyAsync(idempotencyKey, "transfer", response);
+                db.Transactions.Add(transaction);
+                db.LedgerEntries.AddRange(debitEntry, creditEntry);
+                audit.Enqueue(userId, "Transfer", "Transaction", transaction.Id.ToString());
 
-            await tx.CommitAsync();
+                await db.SaveChangesAsync();
 
-            logger.LogInformation("Transfer completed: SourceWalletId={SourceId} DestWalletId={DestId} Amount={Amount} TxId={TxId}",
-                sourceWallet.Id, destWallet.Id, request.Amount, transaction.Id);
+                var response = MapTransactionToResponse(transaction);
+                await SaveIdempotencyKeyAsync(idempotencyKey, "transfer", response);
 
-            return response;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            await tx.RollbackAsync();
-            throw new InvalidOperationException("Concurrent modification detected. Please retry.");
-        }
-        catch
-        {
-            await tx.RollbackAsync();
-            throw;
-        }
+                await tx.CommitAsync();
+
+                logger.LogInformation("Transfer completed: SourceWalletId={SourceId} DestWalletId={DestId} Amount={Amount} TxId={TxId}",
+                    sourceWallet.Id, destWallet.Id, request.Amount, transaction.Id);
+
+                return response;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await tx.RollbackAsync();
+                throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+            }
+            catch (DbUpdateException) when (idempotencyKey is not null)
+            {
+                await tx.RollbackAsync();
+                return await GetCachedIdempotencyAsync(idempotencyKey, "transfer")
+                    ?? throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                throw;
+            }
+        });
     }
 
     // ─── Private helpers ──────────────────────────────────────────────────────
@@ -198,7 +248,7 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger) : IWa
             ?? throw new KeyNotFoundException("Wallet not found.");
 
         if (!wallet.IsActive)
-            throw new InvalidOperationException("Wallet is inactive.");
+            throw new WalletInactiveException();
 
         return wallet;
     }

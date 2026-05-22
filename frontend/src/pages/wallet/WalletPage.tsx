@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -14,6 +14,10 @@ const amountSchema = z
   .number({ error: 'Amount must be a number' })
   .positive('Amount must be greater than 0')
   .max(1_000_000, 'Amount cannot exceed 1,000,000')
+  .refine(
+    (v) => Number.isFinite(v) && Math.round(v * 10_000) === v * 10_000,
+    'Amount cannot have more than 4 decimal places',
+  )
 
 const depositSchema = z.object({
   amount: amountSchema,
@@ -119,10 +123,13 @@ function WithdrawForm({ balance, currency }: { balance: number; currency: string
   const [success, setSuccess] = useState<string | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
 
-  const schema = withdrawSchema.refine((d) => d.amount <= balance, {
-    message: `Amount cannot exceed available balance (${balance.toFixed(2)})`,
-    path: ['amount'],
-  })
+  const schema = useMemo(
+    () => withdrawSchema.refine((d) => d.amount <= balance, {
+      message: `Amount cannot exceed available balance (${balance.toFixed(2)})`,
+      path: ['amount'],
+    }),
+    [balance],
+  )
 
   const { register, handleSubmit, reset, formState: { errors } } =
     useForm<WithdrawForm>({ resolver: zodResolver(schema) })
@@ -176,10 +183,13 @@ function TransferForm({ balance, currency }: { balance: number; currency: string
   const [success, setSuccess] = useState<string | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
 
-  const schema = transferSchema.refine((d) => d.amount <= balance, {
-    message: `Amount cannot exceed available balance (${balance.toFixed(2)})`,
-    path: ['amount'],
-  })
+  const schema = useMemo(
+    () => transferSchema.refine((d) => d.amount <= balance, {
+      message: `Amount cannot exceed available balance (${balance.toFixed(2)})`,
+      path: ['amount'],
+    }),
+    [balance],
+  )
 
   const { register, handleSubmit, reset, formState: { errors } } =
     useForm<TransferForm>({ resolver: zodResolver(schema) })

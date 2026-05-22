@@ -3,7 +3,7 @@ using WalletApp.API.Services.Interfaces;
 
 namespace WalletApp.API.Services;
 
-public class TokenCacheService(IConnectionMultiplexer redis) : ITokenCacheService
+public class TokenCacheService(IConnectionMultiplexer redis, ILogger<TokenCacheService> logger) : ITokenCacheService
 {
     private readonly IDatabase _db = redis.GetDatabase();
     private const string Prefix = "blacklist:";
@@ -14,9 +14,11 @@ public class TokenCacheService(IConnectionMultiplexer redis) : ITokenCacheServic
         {
             await _db.StringSetAsync($"{Prefix}{jti}", "1", ttl);
         }
-        catch (RedisException)
+        catch (RedisException ex)
         {
-            // Redis unavailable — token not blacklisted, expires naturally
+            // Redis unavailable — revoked token will not be blacklisted and will expire naturally.
+            // Log as warning so ops can detect Redis degradation.
+            logger.LogWarning(ex, "Redis unavailable during BlacklistToken for jti={Jti}. Token will expire naturally at TTL.", jti);
         }
     }
 
@@ -26,8 +28,11 @@ public class TokenCacheService(IConnectionMultiplexer redis) : ITokenCacheServic
         {
             return await _db.KeyExistsAsync($"{Prefix}{jti}");
         }
-        catch (RedisException)
+        catch (RedisException ex)
         {
+            // Fail-open: allow the request to proceed rather than block all authenticated users.
+            // This is a deliberate trade-off — log at Warning so ops can act quickly.
+            logger.LogWarning(ex, "Redis unavailable during IsBlacklisted check for jti={Jti}. Allowing request (fail-open).", jti);
             return false;
         }
     }

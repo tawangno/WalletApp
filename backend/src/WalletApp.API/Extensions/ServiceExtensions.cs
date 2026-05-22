@@ -18,11 +18,14 @@ public static class ServiceExtensions
 {
     public static IServiceCollection AddApplicationServices(this IServiceCollection services)
     {
+        services.AddHttpContextAccessor();
+
         services.AddScoped<IAuthService, AuthService>();
         services.AddSingleton<ITokenCacheService, TokenCacheService>();
         services.AddScoped<IWalletService, WalletService>();
         services.AddScoped<ITransactionService, TransactionService>();
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<IAuditService, AuditService>();
 
         services.AddFluentValidationAutoValidation();
         services.AddValidatorsFromAssemblyContaining<DepositRequestValidator>();
