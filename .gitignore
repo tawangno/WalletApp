@@ -48,3 +48,6 @@ desktop.ini
 
 .vercel
 .env*.local
+
+# Claude Code
+.claude/

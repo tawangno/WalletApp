@@ -1,9 +1,33 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { transactionApi } from '@/api/transactions'
+import { walletApi } from '@/api/wallet'
 import { StatusBadge, TypeBadge } from '@/components/ui/Badge'
 import { SkeletonBlock } from '@/components/ui/Spinner'
 import { ErrorMessage } from '@/components/ui/Alert'
+import type { Transaction } from '@/types/api'
+
+function AmountDisplay({ tx, walletId }: { tx: Transaction; walletId?: string }) {
+  const isIncoming =
+    tx.type === 'Deposit' ||
+    (tx.type === 'Transfer' && tx.destinationWalletId === walletId)
+  const isOutgoing =
+    tx.type === 'Withdrawal' ||
+    (tx.type === 'Transfer' && tx.sourceWalletId === walletId)
+
+  const colorCls = isIncoming
+    ? 'text-green-600'
+    : isOutgoing
+      ? 'text-red-600'
+      : 'text-gray-900'
+  const sign = isIncoming ? '+' : isOutgoing ? '-' : ''
+
+  return (
+    <span className={`font-semibold ${colorCls}`}>
+      {sign}{tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
+    </span>
+  )
+}
 
 const PAGE_SIZE = 15
 
@@ -13,6 +37,12 @@ export default function TransactionsPage() {
   const [status, setStatus] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+
+  const { data: walletRes } = useQuery({
+    queryKey: ['wallet'],
+    queryFn: () => walletApi.getMyWallet(),
+  })
+  const walletId = walletRes?.data.data?.id
 
   const { data, isLoading, isFetching, isError } = useQuery({
     queryKey: ['transactions', { page, type, status, from, to }],
@@ -137,8 +167,8 @@ export default function TransactionsPage() {
                       <td className="px-6 py-4">
                         <TypeBadge type={tx.type} />
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 font-medium text-gray-900">
-                        {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
+                      <td className="whitespace-nowrap px-6 py-4">
+                        <AmountDisplay tx={tx} walletId={walletId} />
                       </td>
                       <td className="px-6 py-4">
                         <StatusBadge status={tx.status} />
@@ -169,9 +199,7 @@ export default function TransactionsPage() {
                         <p className="text-xs text-gray-500">{tx.description}</p>
                       )}
                     </div>
-                    <span className="whitespace-nowrap text-sm font-semibold text-gray-900">
-                      {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
-                    </span>
+                    <AmountDisplay tx={tx} walletId={walletId} />
                   </div>
                 </li>
               ))}

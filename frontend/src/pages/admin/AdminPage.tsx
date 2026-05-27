@@ -13,6 +13,7 @@ function UsersTab() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [searchInput, setSearchInput] = useState('')
+  const [toggleError, setToggleError] = useState<string | null>(null)
   const queryClient = useQueryClient()
 
   const { data, isLoading, isError } = useQuery({
@@ -23,7 +24,11 @@ function UsersTab() {
 
   const toggleMutation = useMutation({
     mutationFn: (id: string) => adminApi.toggleUserStatus(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
+    onSuccess: () => {
+      setToggleError(null)
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+    },
+    onError: () => setToggleError('Failed to update user status. Please try again.'),
   })
 
   const result = data?.data.data
@@ -62,6 +67,10 @@ function UsersTab() {
           </button>
         )}
       </form>
+
+      {toggleError && (
+        <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">{toggleError}</div>
+      )}
 
       {/* Table */}
       <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
@@ -313,8 +322,11 @@ function TransactionsTab() {
                       </td>
                       <td className="px-6 py-4 text-gray-700">{tx.sourceUserEmail}</td>
                       <td className="px-6 py-4"><TypeBadge type={tx.type} /></td>
-                      <td className="whitespace-nowrap px-6 py-4 font-medium text-gray-900">
-                        {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
+                      <td className="whitespace-nowrap px-6 py-4">
+                        <span className={`font-semibold ${tx.type === 'Deposit' ? 'text-green-600' : tx.type === 'Withdrawal' ? 'text-red-600' : 'text-gray-900'}`}>
+                          {tx.type === 'Deposit' ? '+' : tx.type === 'Withdrawal' ? '-' : ''}
+                          {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
+                        </span>
                       </td>
                       <td className="px-6 py-4"><StatusBadge status={tx.status} /></td>
                       <td className="max-w-[200px] truncate px-6 py-4 text-gray-400">
@@ -340,7 +352,8 @@ function TransactionsTab() {
                       <p className="text-xs text-gray-400">{new Date(tx.createdAt).toLocaleString('th-TH')}</p>
                       {tx.description && <p className="text-xs text-gray-500">{tx.description}</p>}
                     </div>
-                    <span className="whitespace-nowrap text-sm font-semibold text-gray-900">
+                    <span className={`whitespace-nowrap text-sm font-semibold ${tx.type === 'Deposit' ? 'text-green-600' : tx.type === 'Withdrawal' ? 'text-red-600' : 'text-gray-900'}`}>
+                      {tx.type === 'Deposit' ? '+' : tx.type === 'Withdrawal' ? '-' : ''}
                       {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
                     </span>
                   </div>
