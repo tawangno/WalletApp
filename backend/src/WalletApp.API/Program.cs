@@ -59,11 +59,6 @@ try
                     .Select(o => o.TrimEnd('/'))
                     .ToArray();
     Log.Information("CORS allowed origins: {Origins}", string.Join(", ", allowedOrigins));
-    builder.Services.AddCors(opt =>
-        opt.AddDefaultPolicy(policy =>
-            policy.WithOrigins(allowedOrigins)
-                  .AllowAnyHeader()
-                  .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")));
 
     var app = builder.Build();
 
@@ -73,7 +68,27 @@ try
         ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
     });
 
-    app.UseCors();
+    // Manual CORS — bypasses ASP.NET Core CORS infrastructure to avoid .NET 10 routing pipeline conflicts
+    app.Use(async (context, next) =>
+    {
+        var origin = context.Request.Headers.Origin.ToString();
+        if (!string.IsNullOrEmpty(origin) &&
+            allowedOrigins.Any(o => string.Equals(o, origin, StringComparison.OrdinalIgnoreCase)))
+        {
+            context.Response.Headers["Access-Control-Allow-Origin"] = origin;
+            context.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
+            context.Response.Headers["Access-Control-Allow-Headers"] = "*";
+            context.Response.Headers["Vary"] = "Origin";
+        }
+
+        if (HttpMethods.IsOptions(context.Request.Method))
+        {
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return;
+        }
+
+        await next(context);
+    });
 
     app.UseMiddleware<CorrelationIdMiddleware>();
     app.UseMiddleware<ExceptionHandlingMiddleware>();
