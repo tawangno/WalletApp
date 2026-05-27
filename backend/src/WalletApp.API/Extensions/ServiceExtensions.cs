@@ -56,7 +56,9 @@ public static class ServiceExtensions
 
     public static IServiceCollection AddJwtAuthentication(this IServiceCollection services, IConfiguration config)
     {
-        var secret = config["Jwt:Secret"] ?? throw new InvalidOperationException("JWT secret not configured");
+        var secret = config["Jwt:Secret"];
+        if (string.IsNullOrEmpty(secret))
+            throw new InvalidOperationException("JWT secret not configured. Set Jwt:Secret in appsettings or via the Jwt__Secret environment variable.");
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(opt =>

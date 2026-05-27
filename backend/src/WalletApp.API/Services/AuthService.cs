@@ -116,7 +116,9 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
 
     private string GenerateJwt(User user, DateTime expiry)
     {
-        var secret = config["Jwt:Secret"] ?? throw new InvalidOperationException("JWT secret not configured");
+        var secret = config["Jwt:Secret"];
+        if (string.IsNullOrEmpty(secret))
+            throw new InvalidOperationException("JWT secret not configured. Set Jwt:Secret in appsettings or via the Jwt__Secret environment variable.");
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
