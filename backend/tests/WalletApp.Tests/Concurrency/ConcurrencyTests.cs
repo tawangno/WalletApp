@@ -1,3 +1,4 @@
+using WalletApp.API.Common;
 using WalletApp.API.Models.DTOs.Wallet;
 
 namespace WalletApp.Tests.Concurrency;

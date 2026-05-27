@@ -122,7 +122,7 @@ public class WalletServiceTests(PostgresFixture fixture)
         await using var db = fixture.CreateDbContext();
         var service = fixture.CreateWalletService(db);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
             service.WithdrawAsync(userId, new WithdrawRequest(100m, null), null));
 
         Assert.Contains("Insufficient balance", ex.Message);
@@ -167,7 +167,7 @@ public class WalletServiceTests(PostgresFixture fixture)
 
         await using var db = fixture.CreateDbContext();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
             fixture.CreateWalletService(db).TransferAsync(
                 sourceUserId, new TransferRequest(destWalletId, 100m, null), null));
 
@@ -181,7 +181,7 @@ public class WalletServiceTests(PostgresFixture fixture)
 
         await using var db = fixture.CreateDbContext();
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
             fixture.CreateWalletService(db).TransferAsync(
                 userId, new TransferRequest(walletId, 100m, null), null));
 

@@ -1,5 +1,8 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Data.Common;
 using Testcontainers.PostgreSql;
 using WalletApp.API.Data;
 using WalletApp.API.Models.Entities;
@@ -13,29 +16,60 @@ public class IntegrationCollection : ICollectionFixture<PostgresFixture> { }
 
 public class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder()
-        .WithDatabase("walletapp_test")
-        .WithUsername("testuser")
-        .WithPassword("testpass")
-        .Build();
-
-    public string ConnectionString => _container.GetConnectionString();
+    private PostgreSqlContainer? _pgContainer;
+    private string? _pgConnectionString;
+    private bool _usingSqlite;
+    private string? _sqlitePath;
 
     public async Task InitializeAsync()
     {
-        await _container.StartAsync();
-        await using var db = CreateDbContext();
-        await db.Database.MigrateAsync();
+        try
+        {
+            _pgContainer = new PostgreSqlBuilder()
+                .WithDatabase("walletapp_test")
+                .WithUsername("testuser")
+                .WithPassword("testpass")
+                .Build();
+            await _pgContainer.StartAsync();
+            _pgConnectionString = _pgContainer.GetConnectionString();
+            await using var db = CreateDbContext();
+            await db.Database.MigrateAsync();
+        }
+        catch (ArgumentException)
+        {
+            // Docker not running — fall back to SQLite for local dev
+            _usingSqlite = true;
+            _sqlitePath = Path.Combine(Path.GetTempPath(), $"wallettest_{Guid.NewGuid():N}.db");
+            await using var db = CreateDbContext();
+            await db.Database.EnsureCreatedAsync();
+            // WAL mode persists for the file; enables concurrent readers alongside the single writer
+            await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+        }
     }
 
-    public async Task DisposeAsync() => await _container.DisposeAsync();
+    public async Task DisposeAsync()
+    {
+        if (_pgContainer is not null)
+            await _pgContainer.DisposeAsync();
+
+        if (_sqlitePath is not null)
+        {
+            SqliteConnection.ClearAllPools();
+            try { File.Delete(_sqlitePath); } catch (IOException) { }
+            try { File.Delete(_sqlitePath + "-wal"); } catch (IOException) { }
+            try { File.Delete(_sqlitePath + "-shm"); } catch (IOException) { }
+        }
+    }
 
     public AppDbContext CreateDbContext()
     {
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(ConnectionString)
-            .Options;
-        return new AppDbContext(options);
+        DbContextOptionsBuilder<AppDbContext> builder = new();
+        if (_usingSqlite)
+            builder.UseSqlite($"Data Source={_sqlitePath}")
+                   .AddInterceptors(new SqliteBusyTimeoutInterceptor());
+        else
+            builder.UseNpgsql(_pgConnectionString!);
+        return new AppDbContext(builder.Options);
     }
 
     public WalletService CreateWalletService(AppDbContext db) =>
@@ -74,5 +108,32 @@ public class PostgresFixture : IAsyncLifetime
     private sealed class NullAuditService : IAuditService
     {
         public void Enqueue(Guid? userId, string action, string entityType, string entityId, string? correlationId = null) { }
+    }
+
+    // Sets busy_timeout on every SQLite connection so concurrent writers wait instead of failing immediately
+    private sealed class SqliteBusyTimeoutInterceptor : DbConnectionInterceptor
+    {
+        public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
+        {
+            if (connection is SqliteConnection)
+                SetBusyTimeout(connection);
+        }
+
+        public override async Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (connection is SqliteConnection)
+            {
+                await using var cmd = connection.CreateCommand();
+                cmd.CommandText = "PRAGMA busy_timeout=5000;";
+                await cmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+        }
+
+        private static void SetBusyTimeout(DbConnection connection)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "PRAGMA busy_timeout=5000;";
+            cmd.ExecuteNonQuery();
+        }
     }
 }

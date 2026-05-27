@@ -1,7 +1,7 @@
 namespace WalletApp.API.Common;
 
 /// <summary>Base class for business-rule violations. Maps to HTTP 400 in ExceptionHandlingMiddleware.</summary>
-public class DomainException(string message) : Exception(message);
+public class DomainException(string message) : InvalidOperationException(message);
 
 public class InsufficientBalanceException(decimal available, string currency)
     : DomainException($"Insufficient balance. Available: {available} {currency}");
