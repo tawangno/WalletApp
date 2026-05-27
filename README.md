@@ -1,9 +1,10 @@
 # WalletApp
 
-**ระบบกระเป๋าเงินดิจิทัลแบบ Full-Stack สำหรับการชำระเงิน**
+**ระบบกระเป๋าเงินดิจิทัล Full-Stack ระดับ Production**
 
-สร้างขึ้นเพื่อแก้ปัญหาจริงในระบบการเงิน — ไม่ใช่แค่ CRUD ทั่วไป ได้แก่ การป้องกันการตัดเงินซ้ำ, Race Condition บน Balance, Audit Trail ย้อนหลังได้, และ Token Revocation ที่สมบูรณ์
+สร้างขึ้นเพื่อแก้ปัญหาจริงในระบบการเงิน ไม่ใช่แค่ CRUD ทั่วไป: ป้องกันการตัดเงินซ้ำเมื่อ Client Retry, จัดการ Concurrent Write บน Wallet เดียวกัน, Revoke Token ได้ทันทีหลัง Logout, และ Audit Trail ที่ย้อนหลังได้ทุกเวลา
 
+![CI/CD](https://github.com/tawangno/Portfolio/actions/workflows/ci-cd.yml/badge.svg)
 ![ASP.NET Core](https://img.shields.io/badge/ASP.NET_Core-10-512BD4?logo=dotnet)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)
@@ -26,18 +27,60 @@
 
 ---
 
+## ทำไม Project นี้ถึงต่างจาก Portfolio ทั่วไป
+
+Portfolio Wallet ส่วนใหญ่มองเงินเป็นแค่ตัวเลข Project นี้ไม่ใช่ ระบบการเงินจริงต้องตอบคำถามเหล่านี้ได้:
+
+- ถ้าผู้ใช้กด "โอนเงิน" สองครั้งเพราะ Network Timeout — เงินจะถูกหักซ้ำหรือไม่?
+- ถ้ามีสอง Request พร้อมกันมาตัดเงินจาก Wallet เดียวกัน — จะป้องกัน Balance ติดลบได้อย่างไร?
+- หลัง Logout แล้ว — Token ที่หลุดออกไปจะยังใช้งานได้อยู่หรือไม่?
+- จะย้อนดู Balance ของ Wallet ณ เวลาใดเวลาหนึ่งในอดีตได้อย่างไร?
+
+Project นี้ตอบทุกคำถาม พร้อม Architecture Decision Records ที่อธิบายเหตุผลเบื้องหลังทุก Decision
+
+---
+
+## System Architecture
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                  Client (React SPA)                      │
+│   Zustand AuthStore │ React Query │ Axios Interceptors   │
+└──────────────────────────┬──────────────────────────────┘
+                           │ HTTPS + Bearer JWT
+┌──────────────────────────▼──────────────────────────────┐
+│               ASP.NET Core 10 API                        │
+│  CorrelationId → RateLimit → JwtAuth → FluentValidation  │
+│  ┌───────────┐  ┌──────────────┐  ┌──────────────────┐  │
+│  │AuthService│  │WalletService │  │TransactionService│  │
+│  └───────────┘  └──────────────┘  └──────────────────┘  │
+│  ┌────────────────────────────────────────────────────┐  │
+│  │       EF Core 10 + Execution Strategy (retry)      │  │
+│  └───────────────────────┬────────────────────────────┘  │
+└──────────────────────────┼──────────────────────────────┘
+               ┌───────────┴───────────┐
+        ┌──────▼──────┐         ┌──────▼──────┐
+        │ PostgreSQL  │         │    Redis     │
+        │  (Supabase) │         │  (Upstash)   │
+        │ ACID Wallet │         │ JWT Blacklist│
+        │  + Ledger   │         │ + TTL Expiry │
+        └─────────────┘         └─────────────┘
+```
+
+---
+
 ## Tech Stack
 
 ### Backend
 | เทคโนโลยี | เวอร์ชัน | บทบาท |
 |-----------|---------|-------|
 | ASP.NET Core | 10 | Web API Framework |
-| Entity Framework Core | 10 | ORM + Migration |
-| PostgreSQL | 16 | Primary Database |
-| Redis | 7 | Token Blacklist + Cache |
-| Serilog | latest | Structured Logging |
-| FluentValidation | latest | Request Validation |
-| xUnit + Testcontainers | latest | Unit & Integration Tests |
+| Entity Framework Core | 10 | ORM + Migration + Optimistic Concurrency |
+| PostgreSQL | 16 | Primary Database (ACID, `decimal(19,4)`) |
+| Redis | 7 | JWT Blacklist (O(1) lookup + TTL auto-expiry) |
+| Serilog | latest | Structured Logging พร้อม Correlation ID |
+| FluentValidation | latest | Request Validation แบบ Declarative |
+| xUnit + Testcontainers | latest | Unit, Integration & Concurrency Tests |
 
 ### Frontend
 | เทคโนโลยี | เวอร์ชัน | บทบาท |
@@ -45,14 +88,14 @@
 | React | 19 | UI Framework |
 | TypeScript | 5 | Type Safety |
 | Vite | latest | Build Tool |
-| React Query (TanStack) | latest | Server State Management |
-| Zustand | latest | Client State (Auth) |
-| Axios | latest | HTTP Client + Interceptor |
-| React Hook Form + Zod | latest | Form + Validation |
-| Tailwind CSS | 4 | Styling |
+| React Query (TanStack) | latest | Server State + Caching |
+| Zustand | latest | Auth State (in-memory token) |
+| Axios | latest | HTTP Client + Auto-refresh Interceptor |
+| React Hook Form + Zod | latest | Form + Client-side Validation |
+| Tailwind CSS | 4 | Utility-first Styling |
 
 ### Infrastructure
-Docker Compose · Render · Vercel · Supabase · Upstash · GitHub Actions
+Docker Compose · Render · Vercel · Supabase · Upstash Redis · GitHub Actions CI/CD
 
 ---
 
@@ -60,27 +103,27 @@ Docker Compose · Render · Vercel · Supabase · Upstash · GitHub Actions
 
 ### ความปลอดภัย (Security)
 
-- **JWT Authentication** — Access Token อายุ 15 นาที + Refresh Token Rotation (7 วัน) เก็บใน DB
-- **Redis Blacklist** — Revoke Token ได้ทันทีหลัง Logout โดยตรวจ `jti` claim ผ่าน `OnTokenValidated` event ทุก Request โดยไม่ต้อง Query DB
-- **BCrypt** — Password Hashing ด้วย Cost Factor 12
-- **Rate Limiting** — 60 Request/นาที ต่อ IP ผ่าน ASP.NET Core Rate Limiter (Fixed Window)
-- **Role-based Authorization** — `User` และ `Admin` role แยกสิทธิ์ชัดเจนด้วย `[Authorize(Roles = "Admin")]`
+- **JWT + Refresh Token Rotation** — Access Token อายุ 15 นาที + Refresh Token 7 วัน พร้อม Rotation ทุกครั้งที่ Refresh
+- **Redis Token Blacklist** — Revoke Token ทันทีหลัง Logout โดยตรวจ `jti` claim ใน Redis ผ่าน `OnTokenValidated` event — ไม่ต้อง Query DB ทุก Request
+- **BCrypt (Cost Factor 12)** — Password Hashing ที่ปลอดภัย
+- **Rate Limiting** — 60 req/นาที ต่อ IP ผ่าน ASP.NET Core Rate Limiter (Fixed Window)
+- **Role-based Authorization** — `User` และ `Admin` แยกสิทธิ์ด้วย `[Authorize(Roles = "Admin")]`
 
-### การเงินและความถูกต้อง (Financial Integrity)
+### Financial Integrity (ความถูกต้องทางการเงิน)
 
-- **Double-Entry Ledger** — ทุก Transaction สร้าง Debit + Credit LedgerEntry สามารถ Reconstruct Balance ณ เวลาใดก็ได้
-- **Idempotency Keys** — Header `X-Idempotency-Key` (UUID) ป้องกันการตัดเงินซ้ำเมื่อ Client Retry โดยเก็บ Response เดิมไว้ใน DB (TTL 24 ชั่วโมง)
-- **Optimistic Locking** — `RowVersion` (Guid) บน Wallets Table ป้องกัน Race Condition บน Balance คืน `409 Conflict` เมื่อ Concurrent Write ชนกัน
-- **Decimal Precision** — ใช้ `decimal(19,4)` ป้องกัน Floating-point Error ทางการเงิน
-- **DB Retry Policy** — EF Core ตั้ง `EnableRetryOnFailure(maxRetryCount: 3)` สำหรับ Transient Error จาก PostgreSQL
+- **Double-Entry Ledger** — ทุก Transaction สร้าง Debit + Credit LedgerEntry — สามารถ Reconstruct Balance ณ เวลาใดก็ได้ และ Reconcile ได้ทุกเวลา
+- **Idempotency Keys** — Header `X-Idempotency-Key` (UUID) ป้องกันการตัดเงินซ้ำเมื่อ Client Retry — เก็บ Response เดิมไว้ใน DB ภายใน Transaction เดียวกับ Wallet Update
+- **Optimistic Locking** — `RowVersion` (Guid) บน Wallets Table ป้องกัน Race Condition — คืน `409 Conflict` เมื่อ Concurrent Write ชนกัน
+- **Decimal Precision** — `decimal(19,4)` ใน DB + `decimal` ใน C# ป้องกัน Floating-point Error
+- **DB Retry Policy** — EF Core `EnableRetryOnFailure(maxRetryCount: 3)` สำหรับ Transient Error จาก PostgreSQL
 
-### ฟีเจอร์หลัก (Core Features)
+### Core Features
 
-- ฝาก (Deposit) / ถอน (Withdraw) / โอน (Transfer) แบบ Atomic พร้อมตรวจสอบยอดอัตโนมัติ
-- ประวัติ Transaction แบบ Paginated พร้อม Filter ตามประเภท, สถานะ, ช่วงวันที่
-- Admin Panel — ดูรายชื่อผู้ใช้ทั้งหมดพร้อมยอด Balance, เปิด/ปิดบัญชีผู้ใช้, ดู Transaction ทั้งระบบ
-- Structured Logging ด้วย Serilog พร้อม `X-Correlation-ID` ทุก Request สำหรับ End-to-end Tracing
-- Audit Log บันทึกทุก Action สำคัญพร้อม IP Address และ Old/New Values
+- Deposit / Withdraw / Transfer แบบ Atomic พร้อมตรวจสอบยอดอัตโนมัติ
+- Transaction History แบบ Paginated พร้อม Filter ตามประเภท, สถานะ, ช่วงวันที่
+- Admin Panel — ดูรายชื่อผู้ใช้พร้อม Balance, Toggle สถานะบัญชี, ดู Transaction ทั้งระบบ
+- Structured Logging ด้วย Serilog พร้อม `X-Correlation-ID` ทุก Request
+- Audit Log บันทึกทุก Action พร้อม IP Address และ Old/New Values
 - Swagger UI พร้อม XML Documentation และ JWT Bearer Auth ในตัว
 
 ---
@@ -116,10 +159,17 @@ POSTGRES_DB=walletdb
 POSTGRES_USER=walletuser
 POSTGRES_PASSWORD=walletpass
 
-# JWT (ใน Production ใช้ Secret จาก Secret Manager)
+# JWT (ต้องยาวอย่างน้อย 32 ตัวอักษร)
+# สร้างด้วย: openssl rand -base64 32
 JWT_SECRET=your-secret-key-at-least-32-characters
 JWT_ISSUER=WalletApp
 JWT_AUDIENCE=WalletApp
+
+# CORS
+ALLOWED_ORIGINS=http://localhost:3000
+
+# Frontend
+VITE_API_URL=http://localhost:8080
 ```
 
 ดูตัวแปรทั้งหมดได้ใน [.env.example](.env.example)
@@ -184,7 +234,7 @@ Authorization: Bearer <token>
 ```http
 POST /api/wallets/deposit
 Authorization: Bearer <token>
-X-Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000   # UUID ใหม่ทุก Operation ต่างกัน
+X-Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000   # UUID ใหม่ทุก Operation
 Content-Type: application/json
 
 { "amount": 1000.00, "description": "เติมเงิน" }
@@ -212,9 +262,9 @@ Content-Type: application/json
 }
 ```
 
-**กฎ Validation:** Amount ต้องอยู่ระหว่าง `0.0001` ถึง `1,000,000` และมีทศนิยมไม่เกิน 4 ตำแหน่ง
+**Validation:** Amount ต้องอยู่ระหว่าง `0.0001` ถึง `1,000,000` และมีทศนิยมไม่เกิน 4 ตำแหน่ง
 
-**Response Codes ที่สำคัญ:**
+**Response Codes:**
 - `200` — สำเร็จ คืน TransactionResponse พร้อม LedgerEntry ที่สร้าง
 - `400` — ยอดไม่พอ หรือ Validation Error
 - `409` — Optimistic Lock Conflict → Client ควร Retry ด้วย Idempotency Key เดิม
@@ -228,8 +278,6 @@ Authorization: Bearer <token>
 GET /api/transactions/{id}
 Authorization: Bearer <token>
 ```
-
-**Query Parameters:**
 
 | Parameter | ค่าที่รองรับ | Default |
 |-----------|------------|---------|
@@ -258,17 +306,17 @@ GET   /api/admin/transactions?page=1&pageSize=20&type=Transfer&status=Completed
 ```bash
 cd backend
 
-# Unit Tests (ไม่ต้องใช้ Docker)
+# Unit Tests เท่านั้น (ไม่ต้องใช้ Docker)
 dotnet test tests/WalletApp.Tests --filter "Category=Unit"
 
-# ทุก Test (ต้องการ Docker สำหรับ Testcontainers)
+# ทุก Test รวม Integration (ต้องการ Docker สำหรับ Testcontainers)
 dotnet test tests/WalletApp.Tests
 ```
 
 | ประเภท | รายละเอียด |
 |--------|-----------|
-| **Unit** | FluentValidation Rules ทุก DTO (Deposit, Withdraw, Transfer, Register, Login) |
-| **Integration** | WalletService กับ PostgreSQL จริงผ่าน Testcontainers — ครอบคลุม Deposit, Withdraw, Transfer, Insufficient Balance |
+| **Unit** | FluentValidation Rules — DepositRequest, WithdrawRequest, TransferRequest, RegisterRequest, LoginRequest |
+| **Integration** | WalletService กับ PostgreSQL จริงผ่าน Testcontainers — Deposit, Withdraw, Transfer, Insufficient Balance, Idempotency, Pagination |
 | **Concurrency** | 10 Withdrawal พร้อมกันบน Wallet เดียว — ตรวจสอบว่า Balance ไม่ติดลบและ Optimistic Lock ทำงานถูกต้อง |
 
 ---
@@ -283,32 +331,33 @@ Portfolio/
 │   │   ├── Services/             WalletService · AuthService · TransactionService · AdminService · AuditService · TokenCacheService
 │   │   ├── Services/Interfaces/  Interface contracts แยกออกจาก Implementation
 │   │   ├── Models/
-│   │   │   ├── Entities/         User · Wallet · Transaction · LedgerEntry · RefreshToken · IdempotencyKey · AuditLog
+│   │   │   ├── Entities/         User · Wallet · Transaction · LedgerEntry · RefreshToken · BlacklistedToken · IdempotencyKey · AuditLog
 │   │   │   └── DTOs/             Request/Response แยกตาม Domain (Auth · Wallet · Transaction · Admin)
 │   │   ├── Data/                 AppDbContext · EF Configurations · Migrations
-│   │   ├── Extensions/           ServiceExtensions (DI registration · JWT · Redis · Swagger)
+│   │   ├── Extensions/           ServiceExtensions (DI · JWT · Redis · Swagger · RateLimit)
 │   │   ├── Middleware/           CorrelationIdMiddleware · ExceptionHandlingMiddleware
-│   │   ├── Validators/           FluentValidation Rules (DepositRequest · WithdrawRequest · TransferRequest · RegisterRequest · LoginRequest)
+│   │   ├── Validators/           FluentValidation Rules (Deposit · Withdraw · Transfer · Register · Login)
 │   │   └── Common/               ApiResponse<T> · PaginatedResult<T>
 │   └── tests/WalletApp.Tests/
-│       ├── Unit/                 Validator Tests (ไม่ต้องใช้ DB)
-│       ├── Integration/          Testcontainers — PostgreSQL จริง
-│       └── Concurrency/          Parallel Operation Safety (10 concurrent withdrawals)
+│       ├── Unit/                 ValidatorTests — ทดสอบ FluentValidation Rules ทุกตัว
+│       ├── Integration/          WalletServiceTests — PostgreSQL จริงผ่าน Testcontainers
+│       └── Concurrency/          ConcurrencyTests — 10 concurrent withdrawals
 ├── frontend/src/
 │   ├── api/                      Axios Modules แยกตาม Domain (auth · wallet · transactions · admin)
 │   ├── pages/
 │   │   ├── auth/                 LoginPage · RegisterPage
-│   │   ├── dashboard/            DashboardPage
+│   │   ├── dashboard/            DashboardPage (Balance + Recent Transactions)
 │   │   ├── wallet/               WalletPage (Deposit · Withdraw · Transfer)
-│   │   ├── transactions/         TransactionsPage (List + Filter)
-│   │   └── admin/                AdminPage (Users · Transactions)
+│   │   ├── transactions/         TransactionsPage (Table + Filter + Pagination)
+│   │   └── admin/                AdminPage (Users Tab · Transactions Tab)
 │   ├── store/                    Zustand Auth Store (token · user · actions)
-│   └── components/ui/            Shared UI Components
+│   └── components/ui/            Alert · Badge · ErrorBoundary · Layout · ProtectedRoute · Spinner
 ├── docs/
 │   ├── architecture.md           Sequence Diagram · ER Diagram · Deployment Diagram (Mermaid)
 │   └── adr.md                    4 Architecture Decision Records พร้อม Trade-off Analysis
+├── .github/workflows/ci-cd.yml   GitHub Actions: Build → Test → Deploy (Render + Vercel)
 ├── docker-compose.yml            Local 4-service stack (frontend · backend · postgres · redis)
-├── render.yaml                   Production Deployment Config
+├── render.yaml                   Render Production Deployment Config
 └── .env.example                  ตัวแปร Environment ทั้งหมดพร้อม Description
 ```
 
@@ -318,12 +367,13 @@ Portfolio/
 
 | การตัดสินใจ | ที่เลือก | เหตุผลสั้น |
 |------------|---------|-----------|
-| **Auth** | JWT + Refresh Rotation | Stateless — Scale แนวนอนได้, Revoke ได้ผ่าน Redis Blacklist |
-| **Ledger** | Double-Entry | ประวัติ Immutable, Time-travel Query, Reconciliation ได้ทุกเวลา |
+| **Auth** | JWT (15 นาที) + Refresh Token Rotation | Stateless — Scale แนวนอนได้, Revoke ได้ผ่าน Redis Blacklist |
+| **Ledger** | Double-Entry | ประวัติ Immutable, Time-travel Query, Reconcile ได้ทุกเวลา |
 | **Concurrency** | Optimistic Locking (`RowVersion`) | Throughput ดีกว่า Row Lock, ไม่มี Deadlock Risk, EF Core รองรับ Native |
 | **Idempotency** | เก็บ Key + Response ใน DB | อยู่ใน Transaction เดียวกับ Wallet Update — Atomic, ป้องกัน Double-charge |
-| **Token Revoke** | Redis Blacklist (jti) | O(1) Lookup, TTL Auto-expire ไม่ต้องมี Cleanup Job |
-| **Validation** | FluentValidation + Auto-validate | Validation Logic อยู่ใน Class แยก ทดสอบได้ง่าย |
+| **Token Revoke** | Redis Blacklist (`jti`) | O(1) Lookup, TTL Auto-expire ไม่ต้องมี Cleanup Job |
+| **Validation** | FluentValidation + Auto-validate | Validation Logic อยู่ใน Class แยก ทดสอบและ Reuse ได้ง่าย |
+| **Testing** | Testcontainers (PostgreSQL จริง) | ไม่ใช้ Mock DB — ป้องกัน Migration ผิดพลาดในระบบการเงิน |
 
 ดูรายละเอียดและ Trade-off เต็มใน [docs/adr.md](docs/adr.md)
 
@@ -332,4 +382,4 @@ Portfolio/
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md) — Sequence Diagram (API Flow), ER Diagram (DB Schema), Deployment Diagram
-- [docs/adr.md](docs/adr.md) — Architecture Decision Records ทั้ง 4 ข้อพร้อมเหตุผลและ Consequence
+- [docs/adr.md](docs/adr.md) — Architecture Decision Records ทั้ง 4 ข้อพร้อมเหตุผลและ Consequences
