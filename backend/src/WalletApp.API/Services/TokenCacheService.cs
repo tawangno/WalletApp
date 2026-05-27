@@ -16,8 +16,14 @@ public class TokenCacheService(
 
     public async Task BlacklistTokenAsync(string jti, TimeSpan ttl)
     {
-        // DB write first — always reliable, ensures revocation survives Redis outage
-        await PersistToDbAsync(jti, ttl);
+        try
+        {
+            await PersistToDbAsync(jti, ttl);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "DB unavailable during BlacklistToken for jti={Jti}. Falling back to Redis-only revocation.", jti);
+        }
 
         try
         {
@@ -38,7 +44,16 @@ public class TokenCacheService(
         catch (RedisException ex)
         {
             logger.LogError(ex, "Redis unavailable during IsBlacklisted check for jti={Jti}. Falling back to DB.", jti);
+        }
+
+        try
+        {
             return await CheckDbAsync(jti);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "DB unavailable during IsBlacklisted fallback for jti={Jti}. Failing open — token assumed valid.", jti);
+            return false;
         }
     }
 
