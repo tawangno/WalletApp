@@ -52,12 +52,17 @@ try
         opt.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     });
 
-    var allowedOrigins = (builder.Configuration["AllowedOrigins"] ?? "http://localhost:3000")
-        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    var rawOrigins = builder.Configuration["AllowedOrigins"];
+    var allowedOrigins = string.IsNullOrWhiteSpace(rawOrigins)
+        ? ["http://localhost:3000"]
+        : rawOrigins.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(o => o.TrimEnd('/'))
+                    .ToArray();
+    Log.Information("CORS allowed origins: {Origins}", string.Join(", ", allowedOrigins));
     builder.Services.AddCors(opt =>
         opt.AddDefaultPolicy(policy =>
             policy.WithOrigins(allowedOrigins)
-                  .WithHeaders("content-type", "authorization", "x-idempotency-key", "x-correlation-id")
+                  .AllowAnyHeader()
                   .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")));
 
     var app = builder.Build();
@@ -67,6 +72,8 @@ try
     {
         ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
     });
+
+    app.UseCors();
 
     app.UseMiddleware<CorrelationIdMiddleware>();
     app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -94,7 +101,6 @@ try
         return healthy ? Results.Ok(result) : Results.Json(result, statusCode: 503);
     }).AllowAnonymous();
 
-    app.UseCors();
     app.UseRateLimiter();
     app.UseAuthentication();
     app.UseAuthorization();
