@@ -38,7 +38,16 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
 
         db.Users.Add(user);
         db.Wallets.Add(wallet);
-        await db.SaveChangesAsync();
+
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+        {
+            // Unique constraint on Email — two concurrent registrations with the same address
+            throw new InvalidOperationException("Email is already registered");
+        }
 
         return await IssueTokensAsync(user);
     }

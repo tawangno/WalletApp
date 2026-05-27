@@ -77,7 +77,7 @@ try
         {
             context.Response.Headers["Access-Control-Allow-Origin"] = origin;
             context.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
-            context.Response.Headers["Access-Control-Allow-Headers"] = "*";
+            context.Response.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Idempotency-Key, X-Correlation-ID";
             context.Response.Headers["Vary"] = "Origin";
         }
 
@@ -122,11 +122,22 @@ try
 
     app.MapControllers();
 
-    // Auto-run migrations on startup
+    // Auto-run migrations on startup — advisory lock ensures only one instance migrates at a time
+    // pg_advisory_lock(42) blocks until acquired; released automatically when the connection closes
     using (var scope = app.Services.CreateScope())
     {
         var db = scope.ServiceProvider.GetRequiredService<WalletApp.API.Data.AppDbContext>();
-        db.Database.Migrate();
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_lock(42)");
+            db.Database.Migrate();
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_unlock(42)");
+            await db.Database.CloseConnectionAsync();
+        }
     }
 
     app.Run();

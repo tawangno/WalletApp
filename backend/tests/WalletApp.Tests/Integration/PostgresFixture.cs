@@ -4,6 +4,7 @@ using Testcontainers.PostgreSql;
 using WalletApp.API.Data;
 using WalletApp.API.Models.Entities;
 using WalletApp.API.Services;
+using WalletApp.API.Services.Interfaces;
 
 namespace WalletApp.Tests.Integration;
 
@@ -38,7 +39,7 @@ public class PostgresFixture : IAsyncLifetime
     }
 
     public WalletService CreateWalletService(AppDbContext db) =>
-        new(db, NullLogger<WalletService>.Instance);
+        new(db, NullLogger<WalletService>.Instance, new NullAuditService());
 
     public TransactionService CreateTransactionService(AppDbContext db) => new(db);
 
@@ -68,5 +69,10 @@ public class PostgresFixture : IAsyncLifetime
         await using var db = CreateDbContext();
         var wallet = await db.Wallets.FirstAsync(w => w.UserId == userId);
         return wallet.Balance;
+    }
+
+    private sealed class NullAuditService : IAuditService
+    {
+        public void Enqueue(Guid? userId, string action, string entityType, string entityId, string? correlationId = null) { }
     }
 }
