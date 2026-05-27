@@ -63,7 +63,7 @@
 **ต้องการ:** Docker Desktop
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/tawangno/WalletApp.git
 cd Portfolio
 
 cp .env.example .env        # แก้ไข JWT_SECRET ให้มีความยาว 32+ ตัวอักษร
