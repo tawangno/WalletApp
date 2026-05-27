@@ -333,9 +333,9 @@ dotnet test tests/WalletApp.Tests
 
 | Type | What is tested |
 |------|---------------|
-| **Unit** | All FluentValidation rules — `DepositRequest`, `WithdrawRequest`, `TransferRequest`, `RegisterRequest`, `LoginRequest` (19 test cases) |
-| **Integration** | `WalletService` against a real PostgreSQL instance via Testcontainers — deposit, withdraw, transfer, insufficient balance, idempotency deduplication, pagination, date range filtering |
-| **Concurrency** | 10 concurrent withdrawals on a single wallet — verifies balance never goes negative and that exactly the correct number succeed via optimistic locking |
+| **Unit** | All FluentValidation rules — `DepositRequest`, `WithdrawRequest`, `TransferRequest` (18 test cases) |
+| **Integration** | `WalletService` against a real PostgreSQL instance via Testcontainers — deposit, withdraw, transfer, insufficient balance, idempotency deduplication, pagination, date range filtering (15 test cases) |
+| **Concurrency** | 4 test cases: 10 concurrent deposits (balance equals sum of successful operations), 10 concurrent withdrawals (balance never goes negative), sequential correctness, and 5 concurrent calls with the same idempotency key (charges only once) |
 
 **Why Testcontainers instead of mocking?** Mocking the database hides EF Core query translation bugs and migration issues. A concurrency test against an in-memory mock is meaningless because the isolation model is completely different. The integration tests use a real PostgreSQL container — the same engine that runs in production.
 
@@ -372,6 +372,7 @@ Portfolio/
 │   │   └── admin/                AdminPage — users tab, transactions tab
 │   ├── store/                    Zustand auth store — token, user, login/logout actions
 │   ├── components/ui/            Alert, Badge, ErrorBoundary, Layout, ProtectedRoute, Spinner
+│   ├── types/                    Shared TypeScript interfaces — ApiResponse, User, Wallet, Transaction, PaginatedResult
 │   └── lib/                      Router configuration, React Query client setup
 ├── docs/
 │   ├── architecture.md           Sequence diagram, ER diagram, deployment diagram (Mermaid)
