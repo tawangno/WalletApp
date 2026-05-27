@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { walletApi } from '@/api/wallet'
 import { transactionApi } from '@/api/transactions'
 import { useAuthStore } from '@/store/authStore'
-import { StatusBadge } from '@/components/ui/Badge'
+import { StatusBadge, TypeBadge } from '@/components/ui/Badge'
 import { SkeletonBlock } from '@/components/ui/Spinner'
 import { ErrorMessage } from '@/components/ui/Alert'
 import type { Transaction } from '@/types/api'
@@ -117,7 +117,7 @@ export default function DashboardPage() {
               <li key={tx.id} className="flex items-center justify-between gap-4 px-6 py-4">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-gray-900">{tx.type}</span>
+                    <TypeBadge type={tx.type} />
                     <StatusBadge status={tx.status} />
                   </div>
                   <p className="truncate text-xs text-gray-400">
