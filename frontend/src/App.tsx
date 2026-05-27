@@ -4,6 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { router } from '@/lib/router'
 import { queryClient } from '@/lib/queryClient'
 import { useAuthStore } from '@/store/authStore'
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 
 function AppContent() {
   const { isInitializing, restoreSession } = useAuthStore()
@@ -25,8 +26,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AppContent />
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <AppContent />
+      </QueryClientProvider>
+    </ErrorBoundary>
   )
 }

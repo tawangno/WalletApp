@@ -78,8 +78,19 @@ try
         app.UseHttpsRedirection();
     }
 
-    app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestamp = DateTime.UtcNow }))
-       .AllowAnonymous();
+    app.MapGet("/health", async (WalletApp.API.Data.AppDbContext db, StackExchange.Redis.IConnectionMultiplexer redis) =>
+    {
+        var dbOk = await db.Database.CanConnectAsync();
+        var redisOk = redis.IsConnected;
+        var healthy = dbOk && redisOk;
+        var result = new
+        {
+            status = healthy ? "healthy" : "degraded",
+            timestamp = DateTime.UtcNow,
+            checks = new { database = dbOk ? "ok" : "fail", redis = redisOk ? "ok" : "fail" }
+        };
+        return healthy ? Results.Ok(result) : Results.Json(result, statusCode: 503);
+    }).AllowAnonymous();
 
     app.UseCors();
     app.UseRateLimiter();
