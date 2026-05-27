@@ -34,7 +34,7 @@ function UsersTab() {
   const result = data?.data.data
   const users = result?.items ?? []
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setSearch(searchInput)
     setPage(1)
@@ -113,7 +113,7 @@ function UsersTab() {
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 font-medium text-gray-900">
                         {u.walletBalance !== undefined && u.walletBalance !== null
-                          ? `${u.walletBalance.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ${u.walletCurrency}`
+                          ? `${u.walletBalance.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ${u.walletCurrency}`
                           : '—'}
                       </td>
                       <td className="px-6 py-4">
@@ -163,7 +163,7 @@ function UsersTab() {
                       </div>
                       {u.walletBalance !== undefined && u.walletBalance !== null && (
                         <p className="text-xs text-gray-500">
-                          Balance: {u.walletBalance.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {u.walletCurrency}
+                          Balance: {u.walletBalance.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {u.walletCurrency}
                         </p>
                       )}
                     </div>
@@ -325,7 +325,7 @@ function TransactionsTab() {
                       <td className="whitespace-nowrap px-6 py-4">
                         <span className={`font-semibold ${tx.type === 'Deposit' ? 'text-green-600' : tx.type === 'Withdrawal' ? 'text-red-600' : 'text-gray-900'}`}>
                           {tx.type === 'Deposit' ? '+' : tx.type === 'Withdrawal' ? '-' : ''}
-                          {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
+                          {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {tx.currency}
                         </span>
                       </td>
                       <td className="px-6 py-4"><StatusBadge status={tx.status} /></td>
@@ -354,7 +354,7 @@ function TransactionsTab() {
                     </div>
                     <span className={`whitespace-nowrap text-sm font-semibold ${tx.type === 'Deposit' ? 'text-green-600' : tx.type === 'Withdrawal' ? 'text-red-600' : 'text-gray-900'}`}>
                       {tx.type === 'Deposit' ? '+' : tx.type === 'Withdrawal' ? '-' : ''}
-                      {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
+                      {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {tx.currency}
                     </span>
                   </div>
                 </li>

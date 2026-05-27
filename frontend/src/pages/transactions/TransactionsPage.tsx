@@ -24,7 +24,7 @@ function AmountDisplay({ tx, walletId }: { tx: Transaction; walletId?: string })
 
   return (
     <span className={`font-semibold ${colorCls}`}>
-      {sign}{tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
+      {sign}{tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {tx.currency}
     </span>
   )
 }

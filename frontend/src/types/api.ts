@@ -71,11 +71,6 @@ export interface AdminTransaction {
   createdAt: string
 }
 
-export interface AuthTokens {
-  accessToken: string
-  expiresIn: number
-}
-
 export interface AuthResponse {
   accessToken: string
   refreshToken: string

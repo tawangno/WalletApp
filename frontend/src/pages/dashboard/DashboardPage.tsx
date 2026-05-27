@@ -15,7 +15,7 @@ function AmountDisplay({ tx, walletId }: { tx: Transaction; walletId: string }) 
   return (
     <span className={`font-semibold ${isIncoming ? 'text-green-600' : 'text-red-600'}`}>
       {isIncoming ? '+' : '-'}
-      {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} {tx.currency}
+      {tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {tx.currency}
     </span>
   )
 }
@@ -63,7 +63,7 @@ export default function DashboardPage() {
           <div className="space-y-1">
             <p className="text-sm font-medium text-blue-100">Available Balance</p>
             <p className="text-4xl font-bold">
-              {wallet.balance.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+              {wallet.balance.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
               <span className="ml-2 text-xl font-normal text-blue-200">{wallet.currency}</span>
             </p>
             <p className="mt-2 text-xs text-blue-200">Wallet ID: {wallet.id}</p>
