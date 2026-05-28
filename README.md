@@ -13,7 +13,7 @@ Each answer is backed by a concrete implementation and an [Architecture Decision
 
 ---
 
-[![CI/CD](https://github.com/tawangno/Portfolio/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/tawangno/Portfolio/actions)
+[![CI/CD](https://github.com/tawangno/WalletApp/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/tawangno/WalletApp/actions)
 [![ASP.NET Core](https://img.shields.io/badge/ASP.NET_Core-10-512BD4?logo=dotnet)](https://dotnet.microsoft.com)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)](https://www.typescriptlang.org)
@@ -153,8 +153,8 @@ This was chosen over pessimistic locking (SELECT FOR UPDATE) because it avoids d
 **Requirement:** Docker Desktop only.
 
 ```bash
-git clone https://github.com/tawangno/Portfolio.git
-cd Portfolio
+git clone https://github.com/tawangno/WalletApp.git
+cd WalletApp
 
 cp .env.example .env
 # Edit .env — set JWT_SECRET to a random 32+ character string
@@ -344,7 +344,7 @@ dotnet test tests/WalletApp.Tests
 ## Project Structure
 
 ```
-Portfolio/
+WalletApp/
 ├── backend/
 │   ├── src/WalletApp.API/
 │   │   ├── Controllers/          AuthController, WalletController, TransactionController, AdminController
