@@ -28,6 +28,8 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
         {
             UnauthorizedAccessException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
             KeyNotFoundException        => (StatusCodes.Status404NotFound, ex.Message),
+            ConcurrencyConflictException    => (StatusCodes.Status409Conflict, ex.Message),
+            IdempotencyKeyMismatchException => (StatusCodes.Status422UnprocessableEntity, ex.Message),
             DomainException            => (StatusCodes.Status400BadRequest, ex.Message),
             InvalidOperationException  => (StatusCodes.Status400BadRequest, ex.Message),
             ArgumentException          => (StatusCodes.Status400BadRequest, ex.Message),

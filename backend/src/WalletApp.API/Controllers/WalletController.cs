@@ -59,6 +59,7 @@ public class WalletController(IWalletService walletService) : ControllerBase
         [FromBody] DepositRequest request,
         [FromHeader(Name = "X-Idempotency-Key")] string? idempotencyKey)
     {
+        RequireIdempotencyKey(idempotencyKey);
         var userId = GetUserId();
         var result = await walletService.DepositAsync(userId, request, idempotencyKey);
         return Ok(ApiResponse<TransactionResponse>.Ok(result, CorrelationId));
@@ -90,6 +91,7 @@ public class WalletController(IWalletService walletService) : ControllerBase
         [FromBody] WithdrawRequest request,
         [FromHeader(Name = "X-Idempotency-Key")] string? idempotencyKey)
     {
+        RequireIdempotencyKey(idempotencyKey);
         var userId = GetUserId();
         var result = await walletService.WithdrawAsync(userId, request, idempotencyKey);
         return Ok(ApiResponse<TransactionResponse>.Ok(result, CorrelationId));
@@ -122,9 +124,16 @@ public class WalletController(IWalletService walletService) : ControllerBase
         [FromBody] TransferRequest request,
         [FromHeader(Name = "X-Idempotency-Key")] string? idempotencyKey)
     {
+        RequireIdempotencyKey(idempotencyKey);
         var userId = GetUserId();
         var result = await walletService.TransferAsync(userId, request, idempotencyKey);
         return Ok(ApiResponse<TransactionResponse>.Ok(result, CorrelationId));
+    }
+
+    private static void RequireIdempotencyKey(string? idempotencyKey)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+            throw new ArgumentException("X-Idempotency-Key header is required.");
     }
 
     private Guid GetUserId() =>

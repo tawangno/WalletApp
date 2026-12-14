@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using WalletApp.API.Common;
@@ -22,11 +23,12 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
     public async Task<TransactionResponse> DepositAsync(Guid userId, DepositRequest request, string? idempotencyKey)
     {
         var strategy = db.Database.CreateExecutionStrategy();
+        var requestHash = HashRequest(request);
         return await strategy.ExecuteAsync(async () =>
         {
             if (idempotencyKey is not null)
             {
-                var cached = await GetCachedIdempotencyAsync(idempotencyKey, "deposit");
+                var cached = await GetCachedIdempotencyAsync(userId, idempotencyKey, "deposit", requestHash);
                 if (cached is not null) return cached;
             }
 
@@ -51,7 +53,7 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
                 await db.SaveChangesAsync();
 
                 var response = MapTransactionToResponse(transaction);
-                await SaveIdempotencyKeyAsync(idempotencyKey, "deposit", response);
+                await SaveIdempotencyKeyAsync(userId, idempotencyKey, "deposit", requestHash, response);
 
                 await tx.CommitAsync();
 
@@ -63,14 +65,14 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
             catch (DbUpdateConcurrencyException)
             {
                 await tx.RollbackAsync();
-                throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+                throw new ConcurrencyConflictException();
             }
             catch (DbUpdateException) when (idempotencyKey is not null)
             {
                 // Unique constraint on IdempotencyKey — a concurrent request already committed this key
                 await tx.RollbackAsync();
-                return await GetCachedIdempotencyAsync(idempotencyKey, "deposit")
-                    ?? throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+                return await GetCachedIdempotencyAsync(userId, idempotencyKey, "deposit", requestHash)
+                    ?? throw new ConcurrencyConflictException();
             }
             catch
             {
@@ -83,11 +85,12 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
     public async Task<TransactionResponse> WithdrawAsync(Guid userId, WithdrawRequest request, string? idempotencyKey)
     {
         var strategy = db.Database.CreateExecutionStrategy();
+        var requestHash = HashRequest(request);
         return await strategy.ExecuteAsync(async () =>
         {
             if (idempotencyKey is not null)
             {
-                var cached = await GetCachedIdempotencyAsync(idempotencyKey, "withdraw");
+                var cached = await GetCachedIdempotencyAsync(userId, idempotencyKey, "withdraw", requestHash);
                 if (cached is not null) return cached;
             }
 
@@ -116,7 +119,7 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
                 await db.SaveChangesAsync();
 
                 var response = MapTransactionToResponse(transaction);
-                await SaveIdempotencyKeyAsync(idempotencyKey, "withdraw", response);
+                await SaveIdempotencyKeyAsync(userId, idempotencyKey, "withdraw", requestHash, response);
 
                 await tx.CommitAsync();
 
@@ -128,13 +131,13 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
             catch (DbUpdateConcurrencyException)
             {
                 await tx.RollbackAsync();
-                throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+                throw new ConcurrencyConflictException();
             }
             catch (DbUpdateException) when (idempotencyKey is not null)
             {
                 await tx.RollbackAsync();
-                return await GetCachedIdempotencyAsync(idempotencyKey, "withdraw")
-                    ?? throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+                return await GetCachedIdempotencyAsync(userId, idempotencyKey, "withdraw", requestHash)
+                    ?? throw new ConcurrencyConflictException();
             }
             catch
             {
@@ -147,11 +150,12 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
     public async Task<TransactionResponse> TransferAsync(Guid userId, TransferRequest request, string? idempotencyKey)
     {
         var strategy = db.Database.CreateExecutionStrategy();
+        var requestHash = HashRequest(request);
         return await strategy.ExecuteAsync(async () =>
         {
             if (idempotencyKey is not null)
             {
-                var cached = await GetCachedIdempotencyAsync(idempotencyKey, "transfer");
+                var cached = await GetCachedIdempotencyAsync(userId, idempotencyKey, "transfer", requestHash);
                 if (cached is not null) return cached;
             }
 
@@ -199,7 +203,7 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
                 await db.SaveChangesAsync();
 
                 var response = MapTransactionToResponse(transaction);
-                await SaveIdempotencyKeyAsync(idempotencyKey, "transfer", response);
+                await SaveIdempotencyKeyAsync(userId, idempotencyKey, "transfer", requestHash, response);
 
                 await tx.CommitAsync();
 
@@ -211,13 +215,13 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
             catch (DbUpdateConcurrencyException)
             {
                 await tx.RollbackAsync();
-                throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+                throw new ConcurrencyConflictException();
             }
             catch (DbUpdateException) when (idempotencyKey is not null)
             {
                 await tx.RollbackAsync();
-                return await GetCachedIdempotencyAsync(idempotencyKey, "transfer")
-                    ?? throw new InvalidOperationException("Concurrent modification detected. Please retry.");
+                return await GetCachedIdempotencyAsync(userId, idempotencyKey, "transfer", requestHash)
+                    ?? throw new ConcurrencyConflictException();
             }
             catch
             {
@@ -264,25 +268,38 @@ public class WalletService(AppDbContext db, ILogger<WalletService> logger, IAudi
         BalanceAfter = balanceAfter
     };
 
-    private async Task<TransactionResponse?> GetCachedIdempotencyAsync(string key, string endpoint)
+    private static string HashRequest<T>(T request) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
+
+    private async Task<TransactionResponse?> GetCachedIdempotencyAsync(
+        Guid userId, string key, string endpoint, string requestHash)
     {
-        var existing = await db.IdempotencyKeys.FirstOrDefaultAsync(
-            k => k.Key == key && k.Endpoint == endpoint && k.ExpiresAt > DateTime.UtcNow);
+        var existing = await db.IdempotencyKeys.AsNoTracking().FirstOrDefaultAsync(k =>
+            k.UserId == userId && k.Key == key && k.Endpoint == endpoint && k.ExpiresAt > DateTime.UtcNow);
 
         if (existing is null) return null;
+        if (existing.RequestHash != requestHash) throw new IdempotencyKeyMismatchException();
 
         logger.LogInformation("Idempotency cache hit: Key={Key} Endpoint={Endpoint}", key, endpoint);
         return JsonSerializer.Deserialize<TransactionResponse>(existing.ResponseBody);
     }
 
-    private async Task SaveIdempotencyKeyAsync(string? key, string endpoint, TransactionResponse response)
+    private async Task SaveIdempotencyKeyAsync(
+        Guid userId, string? key, string endpoint, string requestHash, TransactionResponse response)
     {
         if (key is null) return;
 
+        // An expired key still holds its unique slot; free it inside the same transaction
+        await db.IdempotencyKeys
+            .Where(k => k.UserId == userId && k.Key == key && k.Endpoint == endpoint && k.ExpiresAt <= DateTime.UtcNow)
+            .ExecuteDeleteAsync();
+
         db.IdempotencyKeys.Add(new IdempotencyKey
         {
+            UserId = userId,
             Key = key,
             Endpoint = endpoint,
+            RequestHash = requestHash,
             ResponseBody = JsonSerializer.Serialize(response),
             StatusCode = 200
         });
