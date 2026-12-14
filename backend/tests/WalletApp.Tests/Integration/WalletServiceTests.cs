@@ -1,9 +1,11 @@
+using WalletApp.API.Common;
 using WalletApp.API.Models.DTOs.Transaction;
 using WalletApp.API.Models.DTOs.Wallet;
 
 namespace WalletApp.Tests.Integration;
 
 [Collection("Integration")]
+[Trait("Category", "Integration")]
 public class WalletServiceTests(PostgresFixture fixture)
 {
     // ── GetWallet ────────────────────────────────────────────────────────────
@@ -98,6 +100,57 @@ public class WalletServiceTests(PostgresFixture fixture)
         Assert.Equal(first.Id, second.Id);
         var balance = await fixture.GetBalanceAsync(userId);
         Assert.Equal(100m, balance);
+    }
+
+    [Fact]
+    public async Task Deposit_SameKeyDifferentUsers_EachUserIsCharged()
+    {
+        var (alice, _) = await fixture.SeedUserWithWalletAsync(0m);
+        var (bob, _) = await fixture.SeedUserWithWalletAsync(0m);
+        var key = Guid.NewGuid().ToString();
+
+        await using var db1 = fixture.CreateDbContext();
+        var aliceTx = await fixture.CreateWalletService(db1)
+            .DepositAsync(alice, new DepositRequest(100m, null), key);
+
+        await using var db2 = fixture.CreateDbContext();
+        var bobTx = await fixture.CreateWalletService(db2)
+            .DepositAsync(bob, new DepositRequest(40m, null), key);
+
+        Assert.NotEqual(aliceTx.Id, bobTx.Id);
+        Assert.Equal(100m, await fixture.GetBalanceAsync(alice));
+        Assert.Equal(40m, await fixture.GetBalanceAsync(bob));
+    }
+
+    [Fact]
+    public async Task Deposit_SameKeyDifferentBody_ThrowsMismatch()
+    {
+        var (userId, _) = await fixture.SeedUserWithWalletAsync(0m);
+        var key = Guid.NewGuid().ToString();
+
+        await using var db1 = fixture.CreateDbContext();
+        await fixture.CreateWalletService(db1).DepositAsync(userId, new DepositRequest(100m, null), key);
+
+        await using var db2 = fixture.CreateDbContext();
+        await Assert.ThrowsAsync<IdempotencyKeyMismatchException>(() =>
+            fixture.CreateWalletService(db2).DepositAsync(userId, new DepositRequest(500m, null), key));
+
+        Assert.Equal(100m, await fixture.GetBalanceAsync(userId));
+    }
+
+    [Fact]
+    public async Task SameKeyOnDifferentEndpoints_BothSucceed()
+    {
+        var (userId, _) = await fixture.SeedUserWithWalletAsync(0m);
+        var key = Guid.NewGuid().ToString();
+
+        await using var db1 = fixture.CreateDbContext();
+        await fixture.CreateWalletService(db1).DepositAsync(userId, new DepositRequest(100m, null), key);
+
+        await using var db2 = fixture.CreateDbContext();
+        await fixture.CreateWalletService(db2).WithdrawAsync(userId, new WithdrawRequest(30m, null), key);
+
+        Assert.Equal(70m, await fixture.GetBalanceAsync(userId));
     }
 
     // ── Withdraw ─────────────────────────────────────────────────────────────

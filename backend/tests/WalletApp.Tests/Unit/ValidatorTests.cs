@@ -4,6 +4,7 @@ using WalletApp.API.Validators;
 
 namespace WalletApp.Tests.Unit;
 
+[Trait("Category", "Unit")]
 public class ValidatorTests
 {
     private readonly DepositRequestValidator _deposit = new();
