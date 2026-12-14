@@ -113,7 +113,7 @@ public static class ServiceExtensions
                     ## Key Features
                     - **Idempotency**: Send `X-Idempotency-Key` header (UUID) on deposit/withdraw/transfer to prevent duplicate operations
                     - **Concurrency Control**: Optimistic locking via RowVersion — concurrent conflicting writes return 409
-                    - **Double-Entry Ledger**: Every transaction creates Debit + Credit entries for full auditability
+                    - **Append-only Ledger**: Every operation appends immutable Debit/Credit entries with the balance after each one
                     """
             });
 
