@@ -96,7 +96,8 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
             throw new UnauthorizedAccessException("Invalid or expired refresh token");
         }
 
-        if (!token!.User.IsActive)
+        // token cannot be null here (we just claimed it); the check keeps nullable analysis honest
+        if (token is null || !token.User.IsActive)
             throw new UnauthorizedAccessException("Account is disabled");
 
         return await IssueTokensAsync(token.User);
