@@ -44,7 +44,7 @@
 
 ---
 
-## ADR-002: Double-Entry Ledger แทน Single Balance Column
+## ADR-002: Append-only Ledger แทน Single Balance Column
 
 **สถานะ:** Accepted  
 **วันที่:** 2026-05-19
@@ -55,7 +55,9 @@
 
 ### Decision
 
-ใช้ **Double-Entry Ledger Pattern** — ทุก transaction สร้าง LedgerEntry คู่ (Debit + Credit) แทนที่จะแค่ update `balance` column เดียว
+ใช้ **Append-only Ledger** — ทุก operation เพิ่มแถว LedgerEntry ที่ไม่มีการแก้หรือลบ แทนที่จะแค่ update `balance` column เดียว: transfer สร้างคู่ Debit (ต้นทาง) + Credit (ปลายทาง), deposit สร้าง Credit หนึ่งแถว, withdraw สร้าง Debit หนึ่งแถว
+
+ยังไม่ใช่ double-entry เต็มรูปแบบ เพราะ deposit และ withdraw ไม่มีอีกฝั่งของบัญชี ขั้นต่อไปคือเพิ่ม system settlement wallet ให้เป็นอีกฝั่ง เพื่อให้ Debit เท่ากับ Credit ในทุก transaction
 
 ### Rationale
 
@@ -71,7 +73,7 @@ UPDATE wallets SET balance = balance + 1000 WHERE id = ?
 -- - รายการไหนทำให้ balance เป็นลบ?
 ```
 
-**ด้วย Double-Entry Ledger:**
+**ด้วย Append-only Ledger (ตัวอย่าง transfer):**
 
 ```sql
 -- ทุก transaction สร้าง LedgerEntry

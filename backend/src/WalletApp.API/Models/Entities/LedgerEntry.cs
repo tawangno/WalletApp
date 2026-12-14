@@ -3,8 +3,8 @@ namespace WalletApp.API.Models.Entities;
 public enum EntryType { Debit, Credit }
 
 /// <summary>
-/// Double-entry ledger: every transaction creates two entries (debit + credit)
-/// ensuring balance can always be derived and audited from entries alone
+/// Append-only ledger entry: never updated or deleted. A transfer writes a debit and a credit;
+/// a deposit or withdrawal writes one entry. BalanceAfter lets the balance be audited at any point in time.
 /// </summary>
 public class LedgerEntry
 {

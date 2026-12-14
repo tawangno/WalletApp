@@ -130,11 +130,13 @@ Keys are scoped per user (unique on user, endpoint and key), so one user's key c
 
 This was chosen over pessimistic locking (SELECT FOR UPDATE) because it avoids deadlock risk and performs better under the expected read-heavy workload. See [ADR-004](docs/adr.md#adr-004-optimistic-locking-vs-pessimistic-locking) for the full trade-off analysis.
 
-### Double-Entry Ledger — immutable financial audit trail
+### Append-only Ledger — immutable financial audit trail
 
 **Problem:** Updating a balance column in place destroys history. You cannot reconstruct what happened, cannot reconcile, cannot answer "what was this wallet's balance on March 15th at 14:23?"
 
-**Solution:** Every wallet operation creates one or two `LedgerEntry` rows — a `Debit` and a `Credit`. The wallet's `Balance` column is a running cache; the authoritative record is the append-only ledger. Balance at any point in time can be reconstructed by summing ledger entries up to that timestamp.
+**Solution:** Every wallet operation appends `LedgerEntry` rows that are never updated or deleted: a deposit writes one `Credit`, a withdrawal one `Debit`, and a transfer a paired `Debit` (source) and `Credit` (destination) in the same transaction. Each entry stores `BalanceAfter`, so the wallet's `Balance` column is only a running cache; the authoritative record is the ledger, and the balance at any point in time is the `BalanceAfter` of the last entry before that moment.
+
+**Next step:** full double-entry bookkeeping, where deposits and withdrawals post against a system settlement wallet so that every transaction's debits equal its credits.
 
 ### Redis JWT Blacklist — immediate logout
 
@@ -384,7 +386,7 @@ WalletApp/
 
 ## Database Schema
 
-The double-entry ledger pattern means the wallet `Balance` column is a cache. The authoritative record is the immutable `LedgerEntries` table.
+The append-only ledger means the wallet `Balance` column is a cache. The authoritative record is the immutable `LedgerEntries` table.
 
 | Table | Purpose | Notable columns |
 |-------|---------|-----------------|
@@ -404,7 +406,7 @@ The double-entry ledger pattern means the wallet `Balance` column is a cache. Th
 | Decision | Choice | Short rationale |
 |----------|--------|----------------|
 | **Auth mechanism** | JWT (15 min) + Refresh Token Rotation | Stateless — scales horizontally; revocable via Redis blacklist |
-| **Ledger design** | Double-entry | Immutable history; balance reconstructible at any timestamp; supports reconciliation |
+| **Ledger design** | Append-only, `BalanceAfter` per entry | Immutable history; balance reconstructible at any timestamp; supports reconciliation |
 | **Concurrency control** | Optimistic locking (`RowVersion`) | Higher throughput than row locks; no deadlock risk; native EF Core support |
 | **Idempotency** | Key + response stored in DB | Atomic with wallet update — no window where money moves without a recorded key |
 | **Token revocation** | Redis blacklist on `jti` | O(1) lookup; TTL auto-expiry eliminates cleanup jobs |

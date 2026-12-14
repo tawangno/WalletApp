@@ -50,9 +50,9 @@ sequenceDiagram
 
 ---
 
-## 2. Database Schema (Double-Entry Ledger Model)
+## 2. Database Schema (Append-only Ledger Model)
 
-ER diagram แสดง relationship ของทุก table และหลักการ double-entry ledger
+ER diagram แสดง relationship ของทุก table และหลักการ append-only ledger
 
 ```mermaid
 erDiagram
@@ -142,9 +142,9 @@ erDiagram
     TRANSACTIONS ||--o{ LEDGER_ENTRIES : "creates"
 ```
 
-### ทำไมถึงใช้ Double-Entry Ledger?
+### ทำไมถึงใช้ Append-only Ledger?
 
-แทนที่จะเก็บแค่ `balance` column ตรงๆ ระบบนี้สร้าง `LedgerEntry` คู่สำหรับทุก transaction:
+แทนที่จะเก็บแค่ `balance` column ตรงๆ ระบบนี้เพิ่ม `LedgerEntry` ทุกครั้งที่เงินขยับ (transfer สร้างเป็นคู่):
 
 | Operation | LedgerEntry ที่สร้าง |
 |-----------|---------------------|
