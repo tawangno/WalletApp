@@ -11,7 +11,7 @@ namespace WalletApp.API.Controllers;
 /// <summary>Authentication — register, login, token refresh, and logout.</summary>
 [ApiController]
 [Route("api/auth")]
-[EnableRateLimiting("fixed")]
+[EnableRateLimiting("auth")]
 public class AuthController(IAuthService authService, ITokenCacheService tokenCache, IConfiguration config) : ControllerBase
 {
     /// <summary>Register a new user account.</summary>

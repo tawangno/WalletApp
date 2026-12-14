@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -32,22 +33,28 @@ try
 
     builder.Services.AddRateLimiter(opt =>
     {
-        // Global fixed window — broad DoS protection
-        opt.AddFixedWindowLimiter("fixed", limiter =>
-        {
-            limiter.PermitLimit = builder.Configuration.GetValue("RateLimit:RequestsPerMinute", 60);
-            limiter.Window = TimeSpan.FromMinutes(1);
-            limiter.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        });
+        // One budget per signed-in user (falls back to client IP), so a single client cannot starve others.
+        // Partitioning reads ctx.User, so UseRateLimiter must run after UseAuthentication.
+        var perUserLimit = builder.Configuration.GetValue("RateLimit:PerUserRequestsPerMinute", 60);
+        opt.AddPolicy("per-user", ctx => RateLimitPartition.GetSlidingWindowLimiter(
+            ctx.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
+                ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+            _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = perUserLimit,
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 6
+            }));
 
-        // Per-IP sliding window — prevents a single client from starving others
-        opt.AddSlidingWindowLimiter("per-ip", limiter =>
-        {
-            limiter.PermitLimit = builder.Configuration.GetValue("RateLimit:PerIpRequestsPerMinute", 30);
-            limiter.Window = TimeSpan.FromMinutes(1);
-            limiter.SegmentsPerWindow = 6;
-            limiter.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        });
+        // Login, register, refresh: a tight per-IP budget against credential stuffing
+        var authLimit = builder.Configuration.GetValue("RateLimit:AuthRequestsPerMinute", 10);
+        opt.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = authLimit,
+                Window = TimeSpan.FromMinutes(1)
+            }));
 
         opt.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     });
@@ -116,8 +123,8 @@ try
         return healthy ? Results.Ok(result) : Results.Json(result, statusCode: 503);
     }).AllowAnonymous();
 
-    app.UseRateLimiter();
     app.UseAuthentication();
+    app.UseRateLimiter();
     app.UseAuthorization();
 
     app.MapControllers();

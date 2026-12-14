@@ -50,7 +50,7 @@ Each answer is backed by a concrete implementation and an [Architecture Decision
 ┌───────────────────────────▼────────────────────────────────┐
 │               ASP.NET Core 10 API (Render)                  │
 │                                                            │
-│   CorrelationId → RateLimit → JWT Auth → FluentValidation  │
+│   CorrelationId → JWT Auth → RateLimit → FluentValidation  │
 │                                                            │
 │  ┌─────────────┐  ┌──────────────┐  ┌───────────────────┐  │
 │  │ AuthService │  │ WalletService│  │ TransactionService│  │

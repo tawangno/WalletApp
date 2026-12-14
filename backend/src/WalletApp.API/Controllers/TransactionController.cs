@@ -12,7 +12,7 @@ namespace WalletApp.API.Controllers;
 [ApiController]
 [Route("api/transactions")]
 [Authorize]
-[EnableRateLimiting("fixed")]
+[EnableRateLimiting("per-user")]
 public class TransactionController(ITransactionService transactionService) : ControllerBase
 {
     /// <summary>Get paginated transaction history for the current user.</summary>

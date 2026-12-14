@@ -11,7 +11,7 @@ namespace WalletApp.API.Controllers;
 [ApiController]
 [Route("api/admin")]
 [Authorize(Roles = "Admin")]
-[EnableRateLimiting("fixed")]
+[EnableRateLimiting("per-user")]
 public class AdminController(IAdminService adminService) : ControllerBase
 {
     /// <summary>List all users with wallet balances.</summary>

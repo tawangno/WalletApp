@@ -13,7 +13,7 @@ namespace WalletApp.API.Controllers;
 [ApiController]
 [Route("api/wallets")]
 [Authorize]
-[EnableRateLimiting("fixed")]
+[EnableRateLimiting("per-user")]
 public class WalletController(IWalletService walletService) : ControllerBase
 {
     /// <summary>Get the current user's wallet.</summary>
