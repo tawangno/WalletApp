@@ -120,6 +120,11 @@ namespace WalletApp.API.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("ResponseBody")
                         .IsRequired()
                         .HasColumnType("text");
@@ -127,9 +132,12 @@ namespace WalletApp.API.Data.Migrations
                     b.Property<int>("StatusCode")
                         .HasColumnType("integer");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("Key", "Endpoint")
+                    b.HasIndex("UserId", "Endpoint", "Key")
                         .IsUnique();
 
                     b.ToTable("IdempotencyKeys");
@@ -192,6 +200,9 @@ namespace WalletApp.API.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Token")
+                        .IsUnique();
+
                     b.HasIndex("UserId");
 
                     b.ToTable("RefreshTokens");
@@ -242,9 +253,7 @@ namespace WalletApp.API.Data.Migrations
 
                     b.HasIndex("DestinationWalletId");
 
-                    b.HasIndex("IdempotencyKey")
-                        .IsUnique()
-                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+                    b.HasIndex("IdempotencyKey");
 
                     b.HasIndex("SourceWalletId");
 

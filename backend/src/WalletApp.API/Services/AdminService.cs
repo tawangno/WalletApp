@@ -50,8 +50,11 @@ public class AdminService(AppDbContext db) : IAdminService
         return new PaginatedResult<AdminUserResponse>(items, page, pageSize, totalCount);
     }
 
-    public async Task<AdminUserResponse> ToggleUserStatusAsync(Guid userId)
+    public async Task<AdminUserResponse> ToggleUserStatusAsync(Guid userId, Guid actingAdminId)
     {
+        if (userId == actingAdminId)
+            throw new DomainException("Admins cannot disable their own account.");
+
         var user = await db.Users
             .Include(u => u.Wallet)
             .FirstOrDefaultAsync(u => u.Id == userId)
@@ -59,6 +62,15 @@ public class AdminService(AppDbContext db) : IAdminService
 
         user.IsActive = !user.IsActive;
         user.UpdatedAt = DateTime.UtcNow;
+
+        if (!user.IsActive)
+        {
+            // End the user's sessions: no new access tokens can be minted from existing refresh tokens
+            await db.RefreshTokens
+                .Where(t => t.UserId == userId && !t.IsRevoked)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsRevoked, true));
+        }
+
         await db.SaveChangesAsync();
 
         return new AdminUserResponse

@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -11,7 +12,7 @@ namespace WalletApp.API.Controllers;
 [ApiController]
 [Route("api/admin")]
 [Authorize(Roles = "Admin")]
-[EnableRateLimiting("fixed")]
+[EnableRateLimiting("per-user")]
 public class AdminController(IAdminService adminService) : ControllerBase
 {
     /// <summary>List all users with wallet balances.</summary>
@@ -52,7 +53,7 @@ public class AdminController(IAdminService adminService) : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), 404)]
     public async Task<ActionResult<ApiResponse<AdminUserResponse>>> ToggleUserStatus(Guid id)
     {
-        var user = await adminService.ToggleUserStatusAsync(id);
+        var user = await adminService.ToggleUserStatusAsync(id, GetUserId());
         return Ok(ApiResponse<AdminUserResponse>.Ok(user, CorrelationId));
     }
 
@@ -75,6 +76,10 @@ public class AdminController(IAdminService adminService) : ControllerBase
         var result = await adminService.GetAllTransactionsAsync(query);
         return Ok(ApiResponse<PaginatedResult<AdminTransactionResponse>>.Ok(result, CorrelationId));
     }
+
+    private Guid GetUserId() =>
+        Guid.Parse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
+            ?? throw new UnauthorizedAccessException("User ID not found in token."));
 
     private string? CorrelationId => HttpContext.Items["CorrelationId"]?.ToString();
 }

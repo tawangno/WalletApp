@@ -12,7 +12,8 @@ public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
         builder.Property(t => t.Amount).HasColumnType("decimal(19,4)").IsRequired();
         builder.Property(t => t.Currency).HasMaxLength(10).IsRequired();
         builder.Property(t => t.IdempotencyKey).HasMaxLength(256);
-        builder.HasIndex(t => t.IdempotencyKey).IsUnique().HasFilter("\"IdempotencyKey\" IS NOT NULL");
+        // Uniqueness is enforced per user in IdempotencyKeys; this index is for lookups only
+        builder.HasIndex(t => t.IdempotencyKey);
         builder.HasIndex(t => t.SourceWalletId);
         builder.HasIndex(t => t.DestinationWalletId);
         builder.HasIndex(t => t.CreatedAt);

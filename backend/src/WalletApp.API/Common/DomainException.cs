@@ -14,3 +14,11 @@ public class CrossCurrencyTransferException(string source, string destination)
 
 public class WalletInactiveException(string message = "Wallet is inactive.")
     : DomainException(message);
+
+/// <summary>The idempotency key was already used with a different request body. Maps to HTTP 422.</summary>
+public class IdempotencyKeyMismatchException()
+    : DomainException("This idempotency key was already used with a different request.");
+
+/// <summary>An optimistic-concurrency conflict. Maps to HTTP 409; the client retries with the same idempotency key.</summary>
+public class ConcurrencyConflictException()
+    : InvalidOperationException("Concurrent modification detected. Retry with the same idempotency key.");

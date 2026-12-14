@@ -25,16 +25,10 @@ Each answer is backed by a concrete implementation and an [Architecture Decision
 
 ## Live Demo
 
-| Service | URL |
-|---------|-----|
-| **Frontend** | [wallet-app.vercel.app](https://wallet-app.vercel.app) |
-| **API** | [wallet-api.onrender.com](https://wallet-api.onrender.com) |
-| **Swagger UI** | [wallet-api.onrender.com/swagger](https://wallet-api.onrender.com/swagger) |
+<!-- TODO: add the real Vercel and Render URLs here once deployed, with a non-admin demo account only. -->
 
-> **Test account:** `demo@example.com` / `Demo1234!`
-> **Admin account:** `admin@example.com` / `Admin1234!`
-
-> Note: The API runs on Render's free tier and may take ~30s to wake up on first request.
+Deployment configuration is included for Render ([render.yaml](render.yaml)) and Vercel ([frontend/vercel.json](frontend/vercel.json)).
+To try it now, run the whole stack locally with Docker: see [Quick Start](#quick-start).
 
 ---
 
@@ -50,7 +44,7 @@ Each answer is backed by a concrete implementation and an [Architecture Decision
 ┌───────────────────────────▼────────────────────────────────┐
 │               ASP.NET Core 10 API (Render)                  │
 │                                                            │
-│   CorrelationId → RateLimit → JWT Auth → FluentValidation  │
+│   CorrelationId → JWT Auth → RateLimit → FluentValidation  │
 │                                                            │
 │  ┌─────────────┐  ┌──────────────┐  ┌───────────────────┐  │
 │  │ AuthService │  │ WalletService│  │ TransactionService│  │
@@ -122,9 +116,11 @@ This section explains _why_ specific patterns were chosen — not just what they
 
 **Problem:** A user taps "Transfer". The request reaches the server, commits, but the response is lost in transit. The client retries. Without protection, money is deducted twice.
 
-**Solution:** The client sends a UUID `X-Idempotency-Key` header. The server stores the key and serialized response **within the same database transaction** as the wallet update. A retry finds the existing key and returns the cached response without re-executing.
+**Solution:** The client sends a UUID `X-Idempotency-Key` header (required on deposit, withdraw and transfer). The server stores the key and serialized response **within the same database transaction** as the wallet update. A retry finds the existing key and returns the cached response without re-executing.
 
 The critical detail: the idempotency key is saved inside the same `BeginTransactionAsync` block as the wallet mutation. If the key save fails (duplicate), the wallet update rolls back. There is no window where money moves but no key is recorded.
+
+Keys are scoped per user (unique on user, endpoint and key), so one user's key can never replay another user's response. The server also stores a SHA-256 of the request body: reusing a key with a different body returns `422` instead of silently replaying the old result.
 
 ### Optimistic Locking — preventing race conditions
 
@@ -284,6 +280,7 @@ Content-Type: application/json
 | `200` | Success — returns `TransactionResponse` |
 | `400` | Insufficient balance or validation error |
 | `409` | Optimistic lock conflict — retry with the same idempotency key |
+| `422` | Idempotency key already used with a different request body |
 | `429` | Rate limit exceeded |
 
 ### Transactions
@@ -334,7 +331,7 @@ dotnet test tests/WalletApp.Tests
 | Type | What is tested |
 |------|---------------|
 | **Unit** | All FluentValidation rules — `DepositRequest`, `WithdrawRequest`, `TransferRequest` (18 test cases) |
-| **Integration** | `WalletService` against a real PostgreSQL instance via Testcontainers — deposit, withdraw, transfer, insufficient balance, idempotency deduplication, pagination, date range filtering (15 test cases) |
+| **Integration** | `WalletService` against a real PostgreSQL instance via Testcontainers — deposit, withdraw, transfer, insufficient balance, idempotency deduplication, per-user key scoping, key reuse with a different body, pagination, date range filtering (18 test cases) |
 | **Concurrency** | 4 test cases: 10 concurrent deposits (balance equals sum of successful operations), 10 concurrent withdrawals (balance never goes negative), sequential correctness, and 5 concurrent calls with the same idempotency key (charges only once) |
 
 **Why Testcontainers instead of mocking?** Mocking the database hides EF Core query translation bugs and migration issues. A concurrency test against an in-memory mock is meaningless because the isolation model is completely different. The integration tests use a real PostgreSQL container — the same engine that runs in production.
@@ -411,6 +408,7 @@ The double-entry ledger pattern means the wallet `Balance` column is a cache. Th
 | **Concurrency control** | Optimistic locking (`RowVersion`) | Higher throughput than row locks; no deadlock risk; native EF Core support |
 | **Idempotency** | Key + response stored in DB | Atomic with wallet update — no window where money moves without a recorded key |
 | **Token revocation** | Redis blacklist on `jti` | O(1) lookup; TTL auto-expiry eliminates cleanup jobs |
+| **Refresh tokens** | SHA-256 hash stored, atomic rotation, reuse revokes all sessions | A database leak exposes no usable token; a stolen token is detected on reuse |
 | **Validation** | FluentValidation with auto-validate | Rules in separate, testable classes; reusable across layers |
 | **Test database** | Testcontainers (real PostgreSQL) | Mock databases cannot catch query translation bugs or migration issues |
 

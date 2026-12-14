@@ -16,6 +16,9 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
     private readonly int _accessTokenExpiryMinutes = config.GetValue<int>("Jwt:AccessTokenExpiryMinutes", 15);
     private readonly int _refreshTokenExpiryDays = config.GetValue<int>("Jwt:RefreshTokenExpiryDays", 7);
 
+    // Verified when the email is unknown, so both paths cost one BCrypt check and timing reveals nothing
+    private static readonly string DummyPasswordHash = BCrypt.Net.BCrypt.HashPassword("timing-equalizer");
+
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
     {
         if (await db.Users.AnyAsync(u => u.Email == request.Email.ToLower()))
@@ -55,8 +58,9 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
     public async Task<AuthResponse> LoginAsync(LoginRequest request)
     {
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == request.Email.ToLower());
+        var passwordOk = BCrypt.Net.BCrypt.Verify(request.Password, user?.PasswordHash ?? DummyPasswordHash);
 
-        if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+        if (user is null || !passwordOk)
             throw new UnauthorizedAccessException("Invalid email or password");
 
         if (!user.IsActive)
@@ -67,30 +71,44 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
 
     public async Task<AuthResponse> RefreshTokenAsync(string refreshToken)
     {
+        var hash = HashToken(refreshToken);
+        var now = DateTime.UtcNow;
+
+        // Atomic claim: of two concurrent refreshes with the same token, only one flips IsRevoked
+        var claimed = await db.RefreshTokens
+            .Where(t => t.Token == hash && !t.IsRevoked && t.ExpiresAt > now)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsRevoked, true));
+
         var token = await db.RefreshTokens
             .Include(t => t.User)
-            .FirstOrDefaultAsync(t => t.Token == refreshToken);
+            .FirstOrDefaultAsync(t => t.Token == hash);
 
-        if (token is null || token.IsRevoked || token.ExpiresAt <= DateTime.UtcNow)
+        if (claimed == 0)
+        {
+            if (token is not null && token.IsRevoked && token.ExpiresAt > now)
+            {
+                // A rotated token came back: treat it as stolen and end every session of this user
+                await db.RefreshTokens
+                    .Where(t => t.UserId == token.UserId && !t.IsRevoked)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsRevoked, true));
+            }
+
             throw new UnauthorizedAccessException("Invalid or expired refresh token");
+        }
 
-        if (!token.User.IsActive)
+        // token cannot be null here (we just claimed it); the check keeps nullable analysis honest
+        if (token is null || !token.User.IsActive)
             throw new UnauthorizedAccessException("Account is disabled");
-
-        token.IsRevoked = true;
-        await db.SaveChangesAsync();
 
         return await IssueTokensAsync(token.User);
     }
 
     public async Task LogoutAsync(string refreshToken)
     {
-        var token = await db.RefreshTokens.FirstOrDefaultAsync(t => t.Token == refreshToken);
-        if (token is not null && !token.IsRevoked)
-        {
-            token.IsRevoked = true;
-            await db.SaveChangesAsync();
-        }
+        var hash = HashToken(refreshToken);
+        await db.RefreshTokens
+            .Where(t => t.Token == hash && !t.IsRevoked)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsRevoked, true));
     }
 
     private async Task<AuthResponse> IssueTokensAsync(User user)
@@ -102,7 +120,7 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
         db.RefreshTokens.Add(new RefreshToken
         {
             UserId = user.Id,
-            Token = refreshToken,
+            Token = HashToken(refreshToken),
             ExpiresAt = DateTime.UtcNow.AddDays(_refreshTokenExpiryDays)
         });
         await db.SaveChangesAsync();
@@ -149,6 +167,10 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
+
+    /// <summary>Only the SHA-256 of a refresh token is stored, so a database leak does not hand out sessions.</summary>
+    private static string HashToken(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     private static string GenerateRefreshToken()
     {

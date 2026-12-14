@@ -4,6 +4,7 @@ using WalletApp.API.Models.DTOs.Wallet;
 namespace WalletApp.Tests.Concurrency;
 
 [Collection("Integration")]
+[Trait("Category", "Concurrency")]
 public class ConcurrencyTests(WalletApp.Tests.Integration.PostgresFixture fixture)
 {
     // Fire N deposit operations concurrently — no money should be lost or duplicated
